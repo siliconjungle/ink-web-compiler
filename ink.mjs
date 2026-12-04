@@ -6,6 +6,7 @@ import {validateUnit, digest, WebDiagnostic} from '@ink/web-ir';
 import {emitScalarInk} from './scalar.mjs';
 import {emitSemanticInk} from './semantic.mjs';
 import {emitProjectInk} from './project-semantic.mjs';
+import {emitDocumentInk} from '@ink/raising-html';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 function processTimeout(value) {
@@ -22,9 +23,9 @@ export function checkInk(unit, {compiler = process.env.INK_COMPILER, output, ent
   validateUnit(unit);
   if (!compiler || !output) throw new WebDiagnostic('ink-configuration', 'Supply an Ink compiler executable and a fresh output directory');
   compiler = path.resolve(compiler); output = path.resolve(output);
-  if (!['scalar', 'machine'].includes(mode)) throw new WebDiagnostic('ink-mode', 'Expected scalar or machine execution mode');
-  if(mode==='scalar'&&intrinsicsProfile!==undefined)throw new WebDiagnostic('ink-intrinsics-profile','Intrinsic profiles require machine or project execution');
-  const translation = mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile}) : emitScalarInk(unit, {entries});
+  if (!['scalar', 'machine', 'document'].includes(mode)) throw new WebDiagnostic('ink-mode', 'Expected scalar, machine or document execution mode');
+  if(mode!=='machine'&&intrinsicsProfile!==undefined)throw new WebDiagnostic('ink-intrinsics-profile','Intrinsic profiles require machine or project execution');
+  const translation = mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile}) : emitScalarInk(unit, {entries});
   return admit(unit,translation,{compiler,output,mode,timeoutMs});
 }
 export function checkProjectInk(project,{compiler=process.env.INK_COMPILER,output,entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile,timeoutMs=60_000}={}) {

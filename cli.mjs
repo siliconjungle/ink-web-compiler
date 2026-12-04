@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 import {readFileSync, writeFileSync, mkdirSync, existsSync} from 'node:fs';
 import path from 'node:path';
-import {raise, lower, emitScalarInk, emitSemanticInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
+import {raise, lower, emitScalarInk, emitSemanticInk, emitDocumentInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
 const args = process.argv.slice(2), command = args.shift(), file = args.shift();
 const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
-const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar] [--intrinsics-profile ecma-initial|web-strict] [--jsx-factory NAME] [--jsx-fragment NAME]';
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--jsx-factory NAME] [--jsx-fragment NAME]';
 if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
 try {
   if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
   const mode=option('--mode')??'machine';
-  if(!['machine','scalar'].includes(mode))throw Error('Expected machine or scalar execution mode');
+  if(!['machine','scalar','document'].includes(mode))throw Error('Expected machine, scalar or document execution mode');
   const profile=option('--intrinsics-profile');
   if(args.includes('--intrinsics-profile')&&(!profile||profile.startsWith('--')))throw Error('--intrinsics-profile requires a value');
   if(profile&&(mode!=='machine'||!['ink-source','check-ink','build'].includes(command)))throw Error('--intrinsics-profile requires machine ink-source/check-ink/build');
@@ -27,7 +27,7 @@ try {
   if (command === 'project') result = JSON.stringify(capture(), null, 2) + '\n';
   if (command === 'emit') result = lower(unit, option('--target'));
   if (command === 'ink-source') {
-    const translation=linked?emitProjectInk(unit,semantics):mode === 'machine' ? emitSemanticInk(unit,semantics) : emitScalarInk(unit);
+    const translation=linked?emitProjectInk(unit,semantics):mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit,semantics) : emitScalarInk(unit);
     const modules=Object.entries(translation.files ?? {});
     if(modules.length&&!option('-o'))throw Error('Multi-module Ink source requires -o PATH for the main file and generated sibling modules');
     if(modules.length) {

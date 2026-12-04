@@ -14,6 +14,7 @@ export {emitSemanticInk} from './semantic.mjs';
 export {checkInk, checkProjectInk, compileInk} from './ink.mjs';
 export {loadProject} from './project.mjs';
 export {emitProjectInk} from './project-semantic.mjs';
+export {emitDocumentInk} from '@ink/raising-html';
 const frontends = {javascript, typescript, jsx, tsx, html, css};
 const outputs = {html: htmlOutput, css: cssOutput, jsx: jsxOutput, tsx: tsxOutput};
 export function raise(source, options = {}) {
