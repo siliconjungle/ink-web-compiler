@@ -46,6 +46,22 @@ preserve raw declarations and layer metadata; property validity, shorthand
 expansion and computed-value resolution remain separate unfinished stages.
 These modes supply ordinary Ink data/functions for embeddings, not a UI host.
 
+`raise(source, {dialect: 'css', context: 'componentValues'})` captures lexical
+component data for `mode: 'component-values'`. `mode: 'custom-properties'` takes
+a stylesheet, `stylesheetNamespaces`, `stylesheetBudget` and optional
+`inlineStyle` captured with `context: 'declarationList'`. It emits ordinary
+unregistered custom-property resolution over an owned tree and already computed
+parent values, with explicit current/legacy profiles and limits. The CLI uses
+the same mode names; `--inline-style PATH` supplies its separate declaration
+list. These functions require an Ink embedding to supply the tree/environment.
+Registered properties, runtime text lexing, general longhand/shorthand grammar,
+ordinary computed styles and layout/painting remain open.
+
+The same operations are available directly as `raiseComponentValues`,
+`emitComponentValuesInk` and `emitCustomPropertiesInk`. `lower(unit, 'css')`
+preserves a component capture's original text, including comments and escapes;
+it does not serialize newly computed token streams.
+
 Compilation is synchronous. The process timeout defaults to 60 seconds;
 `timeoutMs` explicitly controls it for larger builds. The CLI equivalent is
 `--timeout-ms MILLISECONDS` on `check-ink` or `build`. Small JavaScript outputs
