@@ -7,17 +7,17 @@
   "dependencies": {
     "@ink/web-ir": "git+https://github.com/siliconjungle/ink-web-ir.git#2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "git+https://github.com/siliconjungle/ink-web-syntax.git#96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/raising-javascript": "git+https://github.com/siliconjungle/ink-raising-javascript.git#230b431e8c4fc9572c64ba70e76f3f11bd3a9e21",
-    "@ink/raising-typescript": "git+https://github.com/siliconjungle/ink-raising-typescript.git#8cb0481fef10e3af029671774443ed78d9e13cca",
-    "@ink/raising-jsx": "git+https://github.com/siliconjungle/ink-raising-jsx.git#e0e4c66bbc7360cdaf997f1ad74f47e825ba354c",
-    "@ink/raising-tsx": "git+https://github.com/siliconjungle/ink-raising-tsx.git#2cc2397791f233896f54bc010685e0807634578d",
-    "@ink/raising-html": "git+https://github.com/siliconjungle/ink-raising-html.git#80cebdd7edcf799056bb9153c285240cc0b5f667",
-    "@ink/raising-css": "git+https://github.com/siliconjungle/ink-raising-css.git#bf61ed337037b6c8f7b1ee6be0c4962fdb6f6747",
+    "@ink/raising-javascript": "git+https://github.com/siliconjungle/ink-raising-javascript.git#198cd78cd1171c0d44a7f37f5192d73ca6134d9a",
+    "@ink/raising-typescript": "git+https://github.com/siliconjungle/ink-raising-typescript.git#f6fa2d878ad0981f5400e6b9928f4d08fdfcb4a5",
+    "@ink/raising-jsx": "git+https://github.com/siliconjungle/ink-raising-jsx.git#9192a7f7ab27b65facc2449ed264d6262f1e88fd",
+    "@ink/raising-tsx": "git+https://github.com/siliconjungle/ink-raising-tsx.git#911d52d78d26e4735c5bdd76dfade485a96f3afe",
+    "@ink/raising-html": "git+https://github.com/siliconjungle/ink-raising-html.git#65600b76020c1b76585897418a064ace83db5481",
+    "@ink/raising-css": "git+https://github.com/siliconjungle/ink-raising-css.git#eee1403b3d5c69d1d757ad43271e32ee17957665",
     "@ink/lowering-html": "git+https://github.com/siliconjungle/ink-lowering-html.git#64388fb8a5bc59d533daea10a1778e70a6033a4d",
-    "@ink/lowering-css": "git+https://github.com/siliconjungle/ink-lowering-css.git#e8d4b91f8a6e2d5a6c7cd0e0b3a5c80342115a05",
+    "@ink/lowering-css": "git+https://github.com/siliconjungle/ink-lowering-css.git#7370d87af13c148148f520c1fffcda90617aba46",
     "@ink/lowering-jsx": "git+https://github.com/siliconjungle/ink-lowering-jsx.git#54587e3149b307683845dfbf0a13ac6fd77eb6b8",
     "@ink/lowering-tsx": "git+https://github.com/siliconjungle/ink-lowering-tsx.git#cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
-    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#75f457db90cc09761df5c5d20030e75cbaaddc6c"
+    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#a24772b1a1f1ca5b2e45cc0e6adea30b94b6ea20"
   },
   "bin": {
     "ink-web": "./cli.mjs"
