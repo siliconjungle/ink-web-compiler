@@ -1,6 +1,6 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "020a4976e0f273a96cf642b9ec9b562cf8f3a554",
+  "source_revision": "e13940c569c299ef5d7a0199da04f28a97164914",
   "source_package": "@ink/web-compiler",
   "source_files": {
     "packages/web-compiler/cli.mjs": "0c16456416d7cc827777fa3703325efd09008221c561c0077567f13546e3fd67",
@@ -15,18 +15,18 @@
   "internal_dependencies": {
     "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/raising-javascript": "d114dda7b7ecd05bd465f93ed0a77bcf88da846e",
-    "@ink/raising-typescript": "66779a733e149c7dcc1cad67ccb2655e860e1abf",
-    "@ink/raising-jsx": "e6f1b24cf7a23bdf76402cd3f852083f6a6d132f",
-    "@ink/raising-tsx": "fdffca77cf0369d6117412b106340973050bf381",
-    "@ink/raising-html": "115c5dd8f8ca773651f161bdf538f2bbc328f9fa",
+    "@ink/raising-javascript": "f303eea5aa064b2285cf0377b9af83a94cac02fd",
+    "@ink/raising-typescript": "0e0d1bdee15e63e5cb151d5809419443e2383d81",
+    "@ink/raising-jsx": "1430eb3633451675844fcf5f8f6b3904f0cdc388",
+    "@ink/raising-tsx": "619d45b8600f7295b56f34fd1444d4a1c483d80d",
+    "@ink/raising-html": "0de0620a590ae983dbabb5e853652a2c602b756b",
     "@ink/raising-css": "85a0607803a95c769b53072eb679b08d4b847a6f",
     "@ink/lowering-html": "64388fb8a5bc59d533daea10a1778e70a6033a4d",
     "@ink/lowering-css": "4a33b7e98c912ae44925c0dd32678db0e59d258b",
     "@ink/lowering-jsx": "54587e3149b307683845dfbf0a13ac6fd77eb6b8",
     "@ink/lowering-tsx": "cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
-    "@ink/web-runtime": "db100531f9a265b0808f20022c2c9666706e0ff8"
+    "@ink/web-runtime": "746e276feaf71e9cf2af36393eb7d4a540371223"
   },
-  "previous_public_commit": "dc4ae7f983f1a5c671c89edae7f7c71cd9299707",
+  "previous_public_commit": "6d8ba8fbaa83541e4a06cf38b214a33245834bfc",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }
