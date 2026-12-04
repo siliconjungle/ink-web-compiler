@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+import {readFileSync, writeFileSync, mkdirSync, existsSync} from 'node:fs';
+import path from 'node:path';
+import {raise, lower, emitScalarInk, emitSemanticInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
+const args = process.argv.slice(2), command = args.shift(), file = args.shift();
+const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar] [--intrinsics-profile ecma-initial|web-strict] [--jsx-factory NAME] [--jsx-fragment NAME]';
+if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
+try {
+  if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
+  const mode=option('--mode')??'machine';
+  if(!['machine','scalar'].includes(mode))throw Error('Expected machine or scalar execution mode');
+  const profile=option('--intrinsics-profile');
+  if(args.includes('--intrinsics-profile')&&(!profile||profile.startsWith('--')))throw Error('--intrinsics-profile requires a value');
+  if(profile&&(mode!=='machine'||!['ink-source','check-ink','build'].includes(command)))throw Error('--intrinsics-profile requires machine ink-source/check-ink/build');
+  const semantics={jsxFactory:option('--jsx-factory'),jsxFragmentFactory:option('--jsx-fragment'),intrinsicsProfile:profile};
+  const linked=args.includes('--project');
+  const conditions=option('--conditions');
+  if(args.includes('--conditions')&&(!conditions||conditions.startsWith('--')||conditions.split(',').some(c=>!c)))throw Error('--conditions requires a comma-separated list');
+  if(conditions&&!(linked||command==='project'))throw Error('--conditions requires project capture or --project');
+  const capture=()=>loadProject(file,conditions?{conditions:conditions.split(',')}:{});
+  if(linked&&(!['ink-source','check-ink','build'].includes(command)||mode!=='machine'))throw Error('--project requires ink-source/check-ink/build in machine mode');
+  const inferred = {'.ts':'typescript','.mts':'typescript','.cts':'typescript','.jsx':'jsx','.tsx':'tsx','.html':'html','.css':'css'}[path.extname(file)] ?? 'javascript';
+  const unit = command === 'project' ? null : linked?capture():raise(readFileSync(file, 'utf8'), {filename: file, dialect: option('--dialect') ?? inferred});
+  let result;
+  if (command === 'raise') result = JSON.stringify(unit, null, 2) + '\n';
+  if (command === 'project') result = JSON.stringify(capture(), null, 2) + '\n';
+  if (command === 'emit') result = lower(unit, option('--target'));
+  if (command === 'ink-source') {
+    const translation=linked?emitProjectInk(unit,semantics):mode === 'machine' ? emitSemanticInk(unit,semantics) : emitScalarInk(unit);
+    const modules=Object.entries(translation.files ?? {});
+    if(modules.length&&!option('-o'))throw Error('Multi-module Ink source requires -o PATH for the main file and generated sibling modules');
+    if(modules.length) {
+      const destination=path.resolve(option('-o')),directory=path.dirname(destination);mkdirSync(directory,{recursive:true});
+      for(const [name,text]of modules) {
+        if(!/^raised-[a-f0-9]{64}-(?:code|functions|names)-[0-9]+\.ink$/.test(name)||name===path.basename(destination))throw Error('Invalid generated module path');
+        const file=path.join(directory,name);
+        if(existsSync(file)) {if(readFileSync(file,'utf8')!==text)throw Error('Generated module would overwrite different content: '+file);}
+        else writeFileSync(file,text,{flag:'wx'});
+      }
+    }
+    result=translation.source;
+  }
+  if (command === 'check-ink' || command === 'build') {
+    const admitted = (linked?checkProjectInk:checkInk)(unit, {compiler: option('--compiler'), output: option('-o'), mode,...semantics});
+    result = JSON.stringify(command === 'build' ? compileInk(admitted, {target: option('--target') ?? 'javascript', selection: option('--selection')}) : admitted.receipt, null, 2) + '\n';
+    process.stdout.write(result); process.exit(0);
+  }
+  if (option('-o')) writeFileSync(option('-o'), result); else process.stdout.write(result);
+} catch (error) {
+  process.stderr.write(JSON.stringify(error.toJSON?.() ?? {message: error.message}) + '\n');
+  process.exitCode = 1;
+}
