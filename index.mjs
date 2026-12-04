@@ -17,6 +17,7 @@ export {loadProject} from './project.mjs';
 export {emitProjectInk} from './project-semantic.mjs';
 export {emitDocumentInk} from '@ink/raising-html';
 export {emitSelectorInk,emitSelectorBatchInk,emitStylesheetCandidatesInk,raiseComponentValues,emitComponentValuesInk,raiseUnicodeRanges,emitUnicodeRangesInk,emitCustomPropertiesInk} from '@ink/raising-css';
+export {raiseMath,emitMathInk} from '@ink/raising-css';
 const frontends = {javascript, typescript, jsx, tsx, html, css};
 const outputs = {html: htmlOutput, css: cssOutput, jsx: jsxOutput, tsx: tsxOutput};
 export function raise(source, options = {}) {

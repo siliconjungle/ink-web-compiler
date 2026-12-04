@@ -82,4 +82,12 @@ Admission receipts bind source/compiler/core identities and structural/type/
 effect checks. They do not establish source equivalence. Selected cross-target
 execution checks and proof/database laws have separate acceptance gates.
 
+CSS `math` mode emits typed ordinary calculation-tree programs. Capture with
+`raiseMath(source, {percentageBasis: 'length'})`, then pass the unit to
+`checkInk` with `mode: 'math'`. The CLI accepts `--percentage-basis length`
+when the host declares that context.
+The emitted `data` export contains signed-magnitude dimension exponents and
+percentage hints. This mode captures syntax/types; numeric evaluation and
+production computed-value integration remain open.
+
 Install this development library from `git+https://github.com/siliconjungle/ink-web-compiler.git`. Internal dependencies use full Git commit pins. An npm registry release and complete web-platform support are not implied.
