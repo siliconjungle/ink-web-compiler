@@ -1,9 +1,9 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "a9893a5737620bcd527874e251df56b322095f02",
+  "source_revision": "0ca2c25d8b4382bc70bba4e3fca41a58a1cbcb89",
   "source_package": "@ink/web-compiler",
   "source_files": {
-    "packages/web-compiler/cli.mjs": "7968cd1b5a52b8781ba295fb7e6d576b816fd79001c4fffe47c2397809f08af1",
+    "packages/web-compiler/cli.mjs": "95643ef773e59985bedfd7f2c7c6610d6c17c5acd1660406f45bddbbe2b9754b",
     "packages/web-compiler/index.mjs": "5472fd09875c7df094f97dda6b0cd7b47afed58ba0b713fe80aa14cfe9014393",
     "packages/web-compiler/ink.mjs": "d561c3b8230f877fabb92f5833925ca345ab7fc43abf77f1c07f0a9ad08b15d1",
     "packages/web-compiler/javascript-artifacts.mjs": "2195c3685c7a27cda61df8d757606c5a70b37c8804dbee3b08c6e4fd7b6b9a4e",
@@ -28,6 +28,6 @@
     "@ink/lowering-tsx": "cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
     "@ink/web-runtime": "47cdcfcc9749cafe1a08fd48677e4f0d139f7219"
   },
-  "previous_public_commit": "7362178ff0606acdeb5a9a34f0997df72356782b",
+  "previous_public_commit": "e704792d1e1bb94e9595afb8274438f8fd83833a",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }

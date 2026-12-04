@@ -4,10 +4,16 @@ import path from 'node:path';
 import {raise, lower, emitScalarInk, emitSemanticInk, emitDocumentInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
 const args = process.argv.slice(2), command = args.shift(), file = args.shift();
 const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
-const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--timeout-ms MILLISECONDS] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
 if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
 try {
   if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
+  const timeoutValue=option('--timeout-ms');let timeoutMs;
+  if(args.includes('--timeout-ms')){
+    if(!['check-ink','build'].includes(command))throw Error('--timeout-ms requires check-ink or build');
+    if(!timeoutValue||!/^\d+$/.test(timeoutValue)||!Number.isSafeInteger(Number(timeoutValue))||Number(timeoutValue)<1||Number(timeoutValue)>2147483647)throw Error('--timeout-ms requires an integer from 1 to 2147483647 milliseconds');
+    timeoutMs=Number(timeoutValue);
+  }
   const mode=option('--mode')??'machine';
   if(!['machine','scalar','document'].includes(mode))throw Error('Expected machine, scalar or document execution mode');
   const profile=option('--intrinsics-profile');
@@ -48,8 +54,8 @@ try {
     result=translation.source;
   }
   if (command === 'check-ink' || command === 'build') {
-    const admitted = (linked?checkProjectInk:checkInk)(unit, {compiler: option('--compiler'), output: option('-o'), mode,...semantics});
-    result = JSON.stringify(command === 'build' ? compileInk(admitted, {target: option('--target') ?? 'javascript', selection: option('--selection')}) : admitted.receipt, null, 2) + '\n';
+    const admitted = (linked?checkProjectInk:checkInk)(unit, {compiler: option('--compiler'), output: option('-o'), mode,...semantics,timeoutMs});
+    result = JSON.stringify(command === 'build' ? compileInk(admitted, {target: option('--target') ?? 'javascript', selection: option('--selection'),timeoutMs}) : admitted.receipt, null, 2) + '\n';
     process.stdout.write(result); process.exit(0);
   }
   if (option('-o')) writeFileSync(option('-o'), result); else process.stdout.write(result);

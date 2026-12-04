@@ -38,7 +38,8 @@ handles requests/replies/callbacks while retaining one shared mutable state.
 Application library names have no special compiler semantics.
 
 Compilation is synchronous. The process timeout defaults to 60 seconds;
-`timeoutMs` explicitly controls it for larger builds. Small JavaScript outputs
+`timeoutMs` explicitly controls it for larger builds. The CLI equivalent is
+`--timeout-ms MILLISECONDS` on `check-ink` or `build`. Small JavaScript outputs
 remain single modules. Oversized supported ABI-v2 outputs are automatically
 packaged into `program.mjs` and an adjacent content-addressed JSON metadata file.
 Distribute both files. `result.javascript_artifacts` records their hashes and
