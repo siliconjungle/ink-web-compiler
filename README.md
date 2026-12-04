@@ -37,6 +37,15 @@ An ordinary Ink embedding registers functions, exposes configured globals and
 handles requests/replies/callbacks while retaining one shared mutable state.
 Application library names have no special compiler semantics.
 
+CSS selector units use `context: 'selectorList'` and `mode: 'selector'`.
+`selectorNamespaces` maps explicit prefixes to URIs; `selectorBudget` controls
+the ordinary matcher admission estimate. Full stylesheet units use
+`mode: 'stylesheet-candidates'`, with `stylesheetNamespaces` and
+`stylesheetBudget`. The CLI accepts the same mode names. Stylesheet candidates
+preserve raw declarations and layer metadata; property validity, shorthand
+expansion and computed-value resolution remain separate unfinished stages.
+These modes supply ordinary Ink data/functions for embeddings, not a UI host.
+
 Compilation is synchronous. The process timeout defaults to 60 seconds;
 `timeoutMs` explicitly controls it for larger builds. The CLI equivalent is
 `--timeout-ms MILLISECONDS` on `check-ink` or `build`. Small JavaScript outputs

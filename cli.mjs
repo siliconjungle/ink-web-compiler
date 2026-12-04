@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import {readFileSync, writeFileSync, mkdirSync, existsSync} from 'node:fs';
 import path from 'node:path';
-import {raise, lower, emitScalarInk, emitSemanticInk, emitDocumentInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
+import {raise, lower, emitScalarInk, emitSemanticInk, emitDocumentInk, emitSelectorInk, emitStylesheetCandidatesInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
 const args = process.argv.slice(2), command = args.shift(), file = args.shift();
 const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
-const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--timeout-ms MILLISECONDS] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--timeout-ms MILLISECONDS] [--mode machine|scalar|document|selector|stylesheet-candidates] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
 if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
 try {
   if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
@@ -15,7 +15,7 @@ try {
     timeoutMs=Number(timeoutValue);
   }
   const mode=option('--mode')??'machine';
-  if(!['machine','scalar','document'].includes(mode))throw Error('Expected machine, scalar or document execution mode');
+  if(!['machine','scalar','document','selector','stylesheet-candidates'].includes(mode))throw Error('Expected machine, scalar, document, selector or stylesheet-candidates execution mode');
   const profile=option('--intrinsics-profile');
   if(args.includes('--intrinsics-profile')&&(!profile||profile.startsWith('--')))throw Error('--intrinsics-profile requires a value');
   if(profile&&(mode!=='machine'||!['ink-source','check-ink','build'].includes(command)))throw Error('--intrinsics-profile requires machine ink-source/check-ink/build');
@@ -33,13 +33,13 @@ try {
   const capture=()=>loadProject(file,conditions?{conditions:conditions.split(',')}:{});
   if(linked&&(!['ink-source','check-ink','build'].includes(command)||mode!=='machine'))throw Error('--project requires ink-source/check-ink/build in machine mode');
   const inferred = {'.ts':'typescript','.mts':'typescript','.cts':'typescript','.jsx':'jsx','.tsx':'tsx','.html':'html','.css':'css'}[path.extname(file)] ?? 'javascript';
-  const unit = command === 'project' ? null : linked?capture():raise(readFileSync(file, 'utf8'), {filename: file, dialect: option('--dialect') ?? inferred});
+  const unit = command === 'project' ? null : linked?capture():raise(readFileSync(file, 'utf8'), {filename: file, dialect: option('--dialect') ?? inferred,...(mode==='selector'?{context:'selectorList'}:{})});
   let result;
   if (command === 'raise') result = JSON.stringify(unit, null, 2) + '\n';
   if (command === 'project') result = JSON.stringify(capture(), null, 2) + '\n';
   if (command === 'emit') result = lower(unit, option('--target'));
   if (command === 'ink-source') {
-    const translation=linked?emitProjectInk(unit,semantics):mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit,semantics) : emitScalarInk(unit);
+    const translation=linked?emitProjectInk(unit,semantics):mode==='stylesheet-candidates'?emitStylesheetCandidatesInk(unit):mode==='selector'?emitSelectorInk(unit):mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit,semantics) : emitScalarInk(unit);
     const modules=Object.entries(translation.files ?? {});
     if(modules.length&&!option('-o'))throw Error('Multi-module Ink source requires -o PATH for the main file and generated sibling modules');
     if(modules.length) {
