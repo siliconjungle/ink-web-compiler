@@ -9,6 +9,7 @@ import {lower as cssOutput} from '@ink/lowering-css';
 import {lower as jsxOutput} from '@ink/lowering-jsx';
 import {lower as tsxOutput} from '@ink/lowering-tsx';
 import {WebDiagnostic} from '@ink/web-ir';
+export {lowerComponentValues} from '@ink/lowering-css';
 export {emitScalarInk} from './scalar.mjs';
 export {emitSemanticInk} from './semantic.mjs';
 export {checkInk, checkProjectInk, compileInk} from './ink.mjs';

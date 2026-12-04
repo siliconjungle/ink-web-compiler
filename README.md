@@ -54,13 +54,18 @@ unregistered custom-property resolution over an owned tree and already computed
 parent values, with explicit current/legacy profiles and limits. The CLI uses
 the same mode names; `--inline-style PATH` supplies its separate declaration
 list. These functions require an Ink embedding to supply the tree/environment.
-Registered properties, runtime text lexing, general longhand/shorthand grammar,
+Registered properties, complete CSS grammar/recovery, general longhand/shorthand grammar,
 ordinary computed styles and layout/painting remain open.
 
 The same operations are available directly as `raiseComponentValues`,
 `emitComponentValuesInk` and `emitCustomPropertiesInk`. `lower(unit, 'css')`
 preserves a component capture's original text, including comments and escapes;
-it does not serialize newly computed token streams.
+`lowerComponentValues(tokens, options)` separately emits computed semantic token
+streams, preserving token boundaries through the shared ordinary CSS kernel.
+Component capture supports `profile: 'current'` or `legacy-characters`; these
+character profiles are separate from the runtime variable-substitution profiles.
+Canonical property-specific CSSOM formatting, comment preservation and full
+grammar/recovery remain open.
 
 Compilation is synchronous. The process timeout defaults to 60 seconds;
 `timeoutMs` explicitly controls it for larger builds. The CLI equivalent is

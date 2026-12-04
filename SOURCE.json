@@ -1,10 +1,10 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "50f20800e03d021c890218b0f3ca2a5bf21206bd",
+  "source_revision": "f985997c964928759ffb9ec987d750447cd764ce",
   "source_package": "@ink/web-compiler",
   "source_files": {
     "packages/web-compiler/cli.mjs": "82670e57f89cab52eaca68d173a964ce59e83528d0461a471087527eea44f7e7",
-    "packages/web-compiler/index.mjs": "b8ce085cbab53d1108df1f95196d72ff03bf2976e85cbf3b034cc1cef469a79c",
+    "packages/web-compiler/index.mjs": "fb6c349bff2512ed431b749a7711b68dab688427259683c4f259645a0d978a96",
     "packages/web-compiler/ink.mjs": "ecb741830dd9b1dab2d2cbaec9314f3c13191a649aeb5c6bb6ac3bc98ce87ca0",
     "packages/web-compiler/javascript-artifacts.mjs": "2195c3685c7a27cda61df8d757606c5a70b37c8804dbee3b08c6e4fd7b6b9a4e",
     "packages/web-compiler/project-resolution.mjs": "3d27152d2abd035a8c3e7102f6f1ef2e413da2f65e8ac746ff0d29e01b1e04b4",
@@ -16,18 +16,18 @@
   "internal_dependencies": {
     "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/raising-javascript": "bf80e9541fc7cee2cc639de67b356f6afa87bb52",
-    "@ink/raising-typescript": "e9f618484eab325e4f1feb6127985a03320c9142",
-    "@ink/raising-jsx": "bdf6e580febcf689a5eb1f682788a82918c66295",
-    "@ink/raising-tsx": "56e50d5399f51baa2c69ed578e67cf43ba943f66",
-    "@ink/raising-html": "25f31f522a0c72bb8235d91ae7f7549f295425f0",
-    "@ink/raising-css": "dc39228c77b682a838593d11bd14b4e5cf207693",
+    "@ink/raising-javascript": "7eed0d0c7e66085dec506df2738f6e14d07fda51",
+    "@ink/raising-typescript": "e67adf16d2f5ed04b026ae954d65deb8feb9a5e8",
+    "@ink/raising-jsx": "1edea462bc92f15063e2a5e59fe796f288757186",
+    "@ink/raising-tsx": "d2f98151cc7663c833203a55a72b0eec3ff30748",
+    "@ink/raising-html": "fc168365a3625a9db7b14b8e614cff9a07b90058",
+    "@ink/raising-css": "ec09a8c789ef0876b49acf87c4c65da5d1d5ba4c",
     "@ink/lowering-html": "64388fb8a5bc59d533daea10a1778e70a6033a4d",
-    "@ink/lowering-css": "140a7bc0ad8093f6354ec776f4472ee67d1192ea",
+    "@ink/lowering-css": "54b854f5b4dcc4deb452c819fcfc6a788bad4401",
     "@ink/lowering-jsx": "54587e3149b307683845dfbf0a13ac6fd77eb6b8",
     "@ink/lowering-tsx": "cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
-    "@ink/web-runtime": "6fc4987b3c852ebb4298be56468795185552823c"
+    "@ink/web-runtime": "337a378da02e6f3ad851a55436e3593d04e34a5d"
   },
-  "previous_public_commit": "4826235b401a73430ae8fb3506e9d6ead9fe0721",
+  "previous_public_commit": "9ae957001cf912f739959d479c3212fb7f7788e3",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }
