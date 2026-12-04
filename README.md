@@ -1,15 +1,54 @@
-# @ink/web-compiler
+# Ink web compiler integration
 
-Shared infrastructure for the developing Ink web-language compiler stack.
+Independent HTML, CSS, JavaScript, TypeScript, JSX and TSX source packages,
+HTML/CSS/JSX/TSX source emitters, and checked Ink admission and compilation.
+This is a developing stack. Source capture and source-format output do not imply
+that arbitrary web applications execute. CSS cascade/layout/painting, complete
+browser APIs and unmodified React/Three.js applications remain unfinished.
 
-This is a development implementation. Full ECMAScript/TypeScript semantics, HTML/CSS browser execution, arbitrary React/Three.js projects, source correspondence, complete target/standards conformance and performance remain unfinished. Publication is not a completion claim.
+Supply an Ink compiler executable explicitly:
 
-Install from this public Git repository:
+```js
+import {raise, checkInk, compileInk} from '@ink/web-compiler';
 
-```sh
-npm install git+https://github.com/siliconjungle/ink-web-compiler.git
+const unit = raise('export function answer(){return 6 * 7}', {
+  dialect: 'javascript',
+});
+const admitted = checkInk(unit, {
+  compiler: '/absolute/path/to/ink',
+  output: '/absolute/path/to/fresh-output',
+  mode: 'scalar',
+});
+const result = compileInk(admitted, {target: 'javascript'});
 ```
 
-Internal Ink dependencies use exact 40-character public Git commit pins. An npm registry release is not implied. The package includes its own source and license; no private workspace runtime directory is required.
+`scalar` is a closed numeric/Boolean subset. The default `machine` mode uses
+ordinary Ink libraries for a larger strict synchronous JavaScript subset.
+`loadProject` and `checkProjectInk` handle supported static module graphs.
+TypeScript/JSX/TSX use captured isolated transformations; full project type
+checking and automatic JSX runtimes remain open. Existing generic Ink lowerings
+emit JavaScript or Rust. Wasm acceptance is separately validated through
+Rust-generated Wasm; this API does not supply a browser or native window host.
 
-Run the package boundary check with `npm test`. Use an independently installed Ink compiler executable when calling admission/lowering APIs.
+Explicit `libraryCalls: true` or `libraryGlobals: ['name']` options enable a
+resumable ordinary-library call protocol for machine/project admission. These
+options provide configuration, not an implementation of the named function.
+An ordinary Ink embedding registers functions, exposes configured globals and
+handles requests/replies/callbacks while retaining one shared mutable state.
+Application library names have no special compiler semantics.
+
+Compilation is synchronous. The process timeout defaults to 60 seconds;
+`timeoutMs` explicitly controls it for larger builds. Small JavaScript outputs
+remain single modules. Oversized supported ABI-v2 outputs are automatically
+packaged into `program.mjs` and an adjacent content-addressed JSON metadata file.
+Distribute both files. `result.javascript_artifacts` records their hashes and
+the checked inverse reconstruction of the original emitted bytes. Each file
+must fit the JavaScript engine's size limit; unsupported metadata is rejected.
+The admission's retention policy records required outputs and completed derived
+plans that may be retired separately.
+
+Admission receipts bind source/compiler/core identities and structural/type/
+effect checks. They do not establish source equivalence. Selected cross-target
+execution checks and proof/database laws have separate acceptance gates.
+
+Install this development library from `git+https://github.com/siliconjungle/ink-web-compiler.git`. Internal dependencies use full Git commit pins. An npm registry release and complete web-platform support are not implied.

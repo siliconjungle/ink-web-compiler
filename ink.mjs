@@ -1,12 +1,13 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
+import {readFileSync, writeFileSync, mkdirSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {validateUnit, digest, WebDiagnostic} from '@ink/web-ir';
 import {emitScalarInk} from './scalar.mjs';
 import {emitSemanticInk} from './semantic.mjs';
 import {emitProjectInk} from './project-semantic.mjs';
 import {emitDocumentInk} from '@ink/raising-html';
+import {packageGeneratedJavaScript} from './javascript-artifacts.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 function processTimeout(value) {
@@ -18,20 +19,21 @@ function invoke(compiler, args, timeoutMs) {
   if (result.error || result.status !== 0) throw new WebDiagnostic('ink-check', result.error?.message ?? result.stderr.trim() ?? 'Ink command failed');
   return result.stdout;
 }
-export function checkInk(unit, {compiler = process.env.INK_COMPILER, output, entries, mode = 'machine', sourceType, jsxFactory, jsxFragmentFactory, intrinsicsProfile, timeoutMs = 60_000} = {}) {
+export function checkInk(unit, {compiler = process.env.INK_COMPILER, output, entries, mode = 'machine', sourceType, jsxFactory, jsxFragmentFactory, intrinsicsProfile, libraryCalls, libraryGlobals, timeoutMs = 60_000} = {}) {
   timeoutMs=processTimeout(timeoutMs);
   validateUnit(unit);
   if (!compiler || !output) throw new WebDiagnostic('ink-configuration', 'Supply an Ink compiler executable and a fresh output directory');
   compiler = path.resolve(compiler); output = path.resolve(output);
   if (!['scalar', 'machine', 'document'].includes(mode)) throw new WebDiagnostic('ink-mode', 'Expected scalar, machine or document execution mode');
   if(mode!=='machine'&&intrinsicsProfile!==undefined)throw new WebDiagnostic('ink-intrinsics-profile','Intrinsic profiles require machine or project execution');
-  const translation = mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile}) : emitScalarInk(unit, {entries});
+  if(mode!=='machine'&&(libraryCalls!==undefined||libraryGlobals!==undefined))throw new WebDiagnostic('ink-library-configuration','Library calls require machine execution');
+  const translation = mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals}) : emitScalarInk(unit, {entries});
   return admit(unit,translation,{compiler,output,mode,timeoutMs});
 }
-export function checkProjectInk(project,{compiler=process.env.INK_COMPILER,output,entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile,timeoutMs=60_000}={}) {
+export function checkProjectInk(project,{compiler=process.env.INK_COMPILER,output,entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals,timeoutMs=60_000}={}) {
   timeoutMs=processTimeout(timeoutMs);
   if(!compiler||!output)throw new WebDiagnostic('ink-configuration','Supply an Ink compiler executable and a fresh output directory');
-  return admit(project,emitProjectInk(project,{entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile}),{compiler:path.resolve(compiler),output:path.resolve(output),mode:'project',timeoutMs});
+  return admit(project,emitProjectInk(project,{entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals}),{compiler:path.resolve(compiler),output:path.resolve(output),mode:'project',timeoutMs});
 }
 function admit(unit,translation,{compiler,output,mode,timeoutMs}) {
   const compilerHash = sha(readFileSync(compiler));
@@ -82,7 +84,21 @@ export function compileInk(admitted, {target = 'javascript', selection, timeoutM
   if (selection) args.push('--selection', path.resolve(selection));
   const stdout = invoke(compiler, args, timeoutMs);
   if (sha(readFileSync(compiler)) !== receipt.compiler_sha256) throw new WebDiagnostic('ink-compiler-changed', 'Selected compiler changed during lowering');
+  const javascriptArtifacts=target==='javascript'?packageGeneratedJavaScript(destination):null;
+  if(sha(readFileSync(compiler))!==receipt.compiler_sha256||sha(readFileSync(core))!==receipt.core_bytes_sha256)throw new WebDiagnostic('ink-input-changed','Compiler or admitted core changed during artifact packaging');
   const record = {format: 'ink-web-output-v1', admission: receipt.identity, compiler_sha256: receipt.compiler_sha256, target, destination, compiler_process_timeout_ms: timeoutMs, selection: selection ? sha(readFileSync(selection)) : null, stdout: stdout.trim(), trust: 'Existing core checks evidence; frontend, literal lowering, native support and target toolchains remain trusted.'};
+  if(javascriptArtifacts)record.javascript_artifacts=javascriptArtifacts;
   writeFileSync(path.join(output, target + '.json'), JSON.stringify(record, null, 2) + '\n');
+  const policyFile=path.join(output,'storage-retention.json');
+  if(existsSync(policyFile)){
+    const policy=JSON.parse(readFileSync(policyFile));
+    for(const name of [target==='javascript'?'program.mjs':'rust',target+'.json',...(javascriptArtifacts?[javascriptArtifacts.metadata_file,'program.mjs.packaging.json']:[])]){
+      if(!policy.keep.some(item=>item.path===name))policy.keep.push({path:name,reason:'Selected compiled output or required artifact/identity metadata'});
+      policy.safe_to_remove=policy.safe_to_remove.filter(item=>item.path!==name);
+    }
+    const plan=target==='javascript'?'program.mjs.plan.json':null;
+    if(plan&&existsSync(path.join(output,plan))&&!policy.keep.some(item=>item.path===plan)&&!policy.safe_to_remove.some(item=>item.path===plan))policy.safe_to_remove.push({path:plan,reason:'Completed derived compiler planning output; admitted core/source/compiler identity and artifact reconstruction metadata retain required reproduction inputs. No selected measurement or execution authority.'});
+    writeFileSync(policyFile,JSON.stringify(policy,null,2)+'\n');
+  }
   return record;
 }

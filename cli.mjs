@@ -4,7 +4,7 @@ import path from 'node:path';
 import {raise, lower, emitScalarInk, emitSemanticInk, emitDocumentInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
 const args = process.argv.slice(2), command = args.shift(), file = args.shift();
 const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
-const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--jsx-factory NAME] [--jsx-fragment NAME]';
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--mode machine|scalar|document] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
 if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
 try {
   if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
@@ -14,6 +14,12 @@ try {
   if(args.includes('--intrinsics-profile')&&(!profile||profile.startsWith('--')))throw Error('--intrinsics-profile requires a value');
   if(profile&&(mode!=='machine'||!['ink-source','check-ink','build'].includes(command)))throw Error('--intrinsics-profile requires machine ink-source/check-ink/build');
   const semantics={jsxFactory:option('--jsx-factory'),jsxFragmentFactory:option('--jsx-fragment'),intrinsicsProfile:profile};
+  if(args.includes('--library-calls')||args.includes('--library-globals')){
+    if(mode!=='machine'||!['ink-source','check-ink','build'].includes(command))throw Error('Library calls require machine ink-source/check-ink/build');
+    const globals=option('--library-globals');
+    if(args.includes('--library-globals')&&(!globals||globals.startsWith('--')||globals.split(',').some(name=>!name)))throw Error('--library-globals requires a comma-separated identifier list');
+    semantics.libraryCalls=true;semantics.libraryGlobals=globals?.split(',')??[];
+  }
   const linked=args.includes('--project');
   const conditions=option('--conditions');
   if(args.includes('--conditions')&&(!conditions||conditions.startsWith('--')||conditions.split(',').some(c=>!c)))throw Error('--conditions requires a comma-separated list');
