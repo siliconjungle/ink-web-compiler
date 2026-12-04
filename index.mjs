@@ -9,14 +9,14 @@ import {lower as cssOutput} from '@ink/lowering-css';
 import {lower as jsxOutput} from '@ink/lowering-jsx';
 import {lower as tsxOutput} from '@ink/lowering-tsx';
 import {WebDiagnostic} from '@ink/web-ir';
-export {lowerComponentValues} from '@ink/lowering-css';
+export {lowerComponentValues,lowerUnicodeRanges} from '@ink/lowering-css';
 export {emitScalarInk} from './scalar.mjs';
 export {emitSemanticInk} from './semantic.mjs';
 export {checkInk, checkProjectInk, compileInk} from './ink.mjs';
 export {loadProject} from './project.mjs';
 export {emitProjectInk} from './project-semantic.mjs';
 export {emitDocumentInk} from '@ink/raising-html';
-export {emitSelectorInk,emitSelectorBatchInk,emitStylesheetCandidatesInk,raiseComponentValues,emitComponentValuesInk,emitCustomPropertiesInk} from '@ink/raising-css';
+export {emitSelectorInk,emitSelectorBatchInk,emitStylesheetCandidatesInk,raiseComponentValues,emitComponentValuesInk,raiseUnicodeRanges,emitUnicodeRangesInk,emitCustomPropertiesInk} from '@ink/raising-css';
 const frontends = {javascript, typescript, jsx, tsx, html, css};
 const outputs = {html: htmlOutput, css: cssOutput, jsx: jsxOutput, tsx: tsxOutput};
 export function raise(source, options = {}) {
