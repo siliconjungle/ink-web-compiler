@@ -10,6 +10,7 @@ import {lower as jsxOutput} from '@ink/lowering-jsx';
 import {lower as tsxOutput} from '@ink/lowering-tsx';
 import {WebDiagnostic} from '@ink/web-ir';
 export {lowerComponentValues,lowerUnicodeRanges} from '@ink/lowering-css';
+export {emitTypedInk, discoverTypedInk} from './typed.mjs';
 export {emitScalarInk} from './scalar.mjs';
 export {emitSemanticInk} from './semantic.mjs';
 export {checkInk, checkProjectInk, compileInk} from './ink.mjs';

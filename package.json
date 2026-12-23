@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
-  "exports": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./typed": "./typed.mjs",
+    "./typed/*": "./typed/*.mjs"
+  },
   "dependencies": {
     "@ink/web-ir": "git+https://github.com/siliconjungle/ink-web-ir.git#2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "git+https://github.com/siliconjungle/ink-web-syntax.git#96b40f016100b7be549ae294997e8602c2fbfca2",
@@ -17,7 +21,7 @@
     "@ink/lowering-css": "git+https://github.com/siliconjungle/ink-lowering-css.git#a0ed5dfacef8ab886589f63d52b9bbad31ae7d90",
     "@ink/lowering-jsx": "git+https://github.com/siliconjungle/ink-lowering-jsx.git#54587e3149b307683845dfbf0a13ac6fd77eb6b8",
     "@ink/lowering-tsx": "git+https://github.com/siliconjungle/ink-lowering-tsx.git#cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
-    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#420c7032bbe99104678fcee5b6118664cc39b3b6"
+    "@ink/web-runtime": "git+https://github.com/siliconjungle/ink-web-runtime.git#8ec1fbd4f09087c1cc5bf83b39437ba577acdc69"
   },
   "bin": {
     "ink-web": "./cli.mjs"

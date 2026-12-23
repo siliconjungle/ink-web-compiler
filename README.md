@@ -90,4 +90,42 @@ The emitted `data` export contains signed-magnitude dimension exponents and
 percentage hints. This mode captures syntax/types; numeric evaluation and
 production computed-value integration remain open.
 
+## JavaScript functions with arguments
+
+A typed entry compiles a synchronous JavaScript function and its statically
+resolved helpers into ordinary Ink. Primitive, dense homogeneous list, record
+and lexical input types form a call contract. A separate discovery API suggests
+possible signatures. Review them before replacing application functions.
+
+```js
+import {raise, emitTypedInk, discoverTypedInk, checkInk, compileInk} from '@ink/web-compiler';
+import {bindTypedInk} from '@ink/web-compiler/typed';
+import {pathToFileURL} from 'node:url';
+
+const unit = raise('export function scale(point,k=2){return point.map(x=>x*k)}');
+const entries = [{source:'scale', types:['number[]','number']}];
+const raised = emitTypedInk(unit,{entries});
+const admitted = checkInk(unit,{mode:'typed',entries,
+  compiler:process.env.INK,output:'fresh-output'});
+const built = compileInk(admitted,{target:'javascript'});
+const module = await import(pathToFileURL(built.destination));
+const api = bindTypedInk(module.functions, admitted.receipt.exports);
+console.log(api.scale([1,2])); // [2,4]
+```
+
+Use `--mode typed --signatures entries.json` with the existing ink-source,
+check-ink or build commands. The JSON file contains the entries array above.
+Use `start` to disambiguate nested functions and `environment` to name captured
+inputs. The bridge takes these values as its third argument and samples them on
+each call. Optional primitive arguments use a distinct presence flag.
+Record spellings preserve key order, for example `{x:number,y:number}`.
+Use `number[3]` for a fixed width and `number[]` for a variable length.
+This interface is for plain value data. Identity-sensitive application code,
+getters, missing fields and implicit user conversions require other semantics.
+
+`discoverTypedInk(unit)` reports per-function candidates and diagnostics.
+`node typed/coverage.mjs REPOSITORY REVISION [DIRECTORY] --whole` audits an
+immutable source tree one file at a time without executing the project.
+Candidate emission, admission, execution and equivalence are separate checks.
+
 Install this development library from `git+https://github.com/siliconjungle/ink-web-compiler.git`. Internal dependencies use full Git commit pins. An npm registry release and complete web-platform support are not implied.

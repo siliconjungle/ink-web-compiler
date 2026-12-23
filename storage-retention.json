@@ -2,8 +2,124 @@
   "schema": 1,
   "keep": [
     {
-      "path": ".",
-      "reason": "Authored public library source and required license/dependency/reproduction metadata; preserve Git history"
+      "path": "LICENSE",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "README.md",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "SOURCE.json",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "cli.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "index.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "ink.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "javascript-artifacts.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "package.json",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "project-resolution.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "project-semantic.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "project.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "scalar.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "semantic.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "storage-retention.json",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "test/package.test.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "test/typed.test.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/array-from.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/bindings.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/bridge.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/closures.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/coverage.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/infer-records.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/numeric-values.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/parameters.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/record-shapes.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/records.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/scalar.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/strings.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/vectors.mjs",
+      "reason": "Published source, license or regression input for the library."
     }
   ],
   "safe_to_remove": []

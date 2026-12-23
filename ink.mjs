@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync, mkdirSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {validateUnit, digest, WebDiagnostic} from '@ink/web-ir';
+import {emitTypedInk} from './typed.mjs';
 import {emitScalarInk} from './scalar.mjs';
 import {emitSemanticInk} from './semantic.mjs';
 import {emitProjectInk} from './project-semantic.mjs';
@@ -25,14 +26,14 @@ export function checkInk(unit, {compiler = process.env.INK_COMPILER, output, ent
   validateUnit(unit);
   if (!compiler || !output) throw new WebDiagnostic('ink-configuration', 'Supply an Ink compiler executable and a fresh output directory');
   compiler = path.resolve(compiler); output = path.resolve(output);
-  if (!['scalar', 'machine', 'document','selector','stylesheet-candidates','component-values','unicode-range','custom-properties','math'].includes(mode)) throw new WebDiagnostic('ink-mode', 'Expected scalar, machine, document, selector, stylesheet-candidates, component-values, unicode-range, custom-properties or math execution mode');
+  if (!['scalar', 'typed', 'machine', 'document','selector','stylesheet-candidates','component-values','unicode-range','custom-properties','math'].includes(mode)) throw new WebDiagnostic('ink-mode', 'Expected scalar, typed, machine, document, selector, stylesheet-candidates, component-values, unicode-range, custom-properties or math execution mode');
   if(mode!=='machine'&&intrinsicsProfile!==undefined)throw new WebDiagnostic('ink-intrinsics-profile','Intrinsic profiles require machine or project execution');
   if(mode!=='machine'&&(libraryCalls!==undefined||libraryGlobals!==undefined))throw new WebDiagnostic('ink-library-configuration','Library calls require machine execution');
   if(mode!=='selector'&&(selectorNamespaces!==undefined||selectorBudget!==undefined))throw new WebDiagnostic('css-configuration','Selector options require selector execution mode');
   if(!['stylesheet-candidates','custom-properties'].includes(mode)&&(stylesheetNamespaces!==undefined||stylesheetBudget!==undefined))throw new WebDiagnostic('css-configuration','Stylesheet options require stylesheet-candidates or custom-properties mode');
   if(mode!=='custom-properties'&&inlineStyle!==undefined)throw new WebDiagnostic('css-configuration','Inline style capture requires custom-properties mode');
   if(['selector','stylesheet-candidates','component-values','unicode-range','custom-properties','math'].includes(mode)&&entries!==undefined)throw new WebDiagnostic('css-configuration','CSS entry points do not use JavaScript function entries');
-  const translation = mode==='math'?emitMathInk(unit):mode==='unicode-range'?emitUnicodeRangesInk(unit):mode==='component-values'?emitComponentValuesInk(unit):mode==='custom-properties'?emitCustomPropertiesInk(unit,{inline:inlineStyle,namespaces:stylesheetNamespaces,matchingBudget:stylesheetBudget}):mode==='stylesheet-candidates'?emitStylesheetCandidatesInk(unit,{namespaces:stylesheetNamespaces,budget:stylesheetBudget}):mode==='selector'?emitSelectorInk(unit,{namespaces:selectorNamespaces,budget:selectorBudget}):mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals}) : emitScalarInk(unit, {entries});
+  const translation = mode==='typed'?emitTypedInk(unit,{entries}):mode==='math'?emitMathInk(unit):mode==='unicode-range'?emitUnicodeRangesInk(unit):mode==='component-values'?emitComponentValuesInk(unit):mode==='custom-properties'?emitCustomPropertiesInk(unit,{inline:inlineStyle,namespaces:stylesheetNamespaces,matchingBudget:stylesheetBudget}):mode==='stylesheet-candidates'?emitStylesheetCandidatesInk(unit,{namespaces:stylesheetNamespaces,budget:stylesheetBudget}):mode==='selector'?emitSelectorInk(unit,{namespaces:selectorNamespaces,budget:selectorBudget}):mode === 'document' ? emitDocumentInk(unit) : mode === 'machine' ? emitSemanticInk(unit, {entries, sourceType, jsxFactory, jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals}) : emitScalarInk(unit, {entries});
   return admit(unit,translation,{compiler,output,mode,timeoutMs});
 }
 export function checkProjectInk(project,{compiler=process.env.INK_COMPILER,output,entries,maxSteps,jsxFactory,jsxFragmentFactory,intrinsicsProfile,libraryCalls,libraryGlobals,timeoutMs=60_000}={}) {

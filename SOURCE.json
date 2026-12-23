@@ -1,17 +1,32 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "efa6a6747178581fe294e00ddc828a9983b60c93",
+  "source_revision": "40b0aed4083085fa93bcabb2850583b54aac2f25",
   "source_package": "@ink/web-compiler",
   "source_files": {
-    "packages/web-compiler/cli.mjs": "4a9d0e716759e2c98739a905935b40a29100b60f918b1861870b6a016558207c",
-    "packages/web-compiler/index.mjs": "85b0bb2de4bdcd63b0c7e76602742581def5dbe0bd7fc700785aaa2c0c70f21d",
-    "packages/web-compiler/ink.mjs": "20f16e00f084b5ee22e3113b9b6e69988f208f54038c8e790a2f34fbba4d5079",
+    "packages/web-compiler/cli.mjs": "b52f52711eb03d68ce32db720c5a10733f5940fe5d2468b21ab1fb8ee0d84b0e",
+    "packages/web-compiler/index.mjs": "d8ce18ecccc5552a0fd80bbca31c6390fc0ab45c88b56924e70ec79f1742fc60",
+    "packages/web-compiler/ink.mjs": "1976b5260193ae56e308969c77bfbd28f3dd85d810015794b4e6ff5a36a96479",
     "packages/web-compiler/javascript-artifacts.mjs": "2195c3685c7a27cda61df8d757606c5a70b37c8804dbee3b08c6e4fd7b6b9a4e",
     "packages/web-compiler/project-resolution.mjs": "3d27152d2abd035a8c3e7102f6f1ef2e413da2f65e8ac746ff0d29e01b1e04b4",
     "packages/web-compiler/project-semantic.mjs": "edfaf1b49a383252efeb078deaeb72a6413ac0035b0e0090af465a3589944223",
     "packages/web-compiler/project.mjs": "cad20495427f5dfa1a9a04c6fc91b2cef8045e71cd83859abf5f531728788186",
     "packages/web-compiler/scalar.mjs": "42ef57b3991e240f5b4c3161d32e68190061c330235250a30061e5b94cab1f2f",
-    "packages/web-compiler/semantic.mjs": "9f904c61e39b0ca966d3c9aca114ac09d8b6bf40e7ef34a7cf189cf66adf492e"
+    "packages/web-compiler/semantic.mjs": "9f904c61e39b0ca966d3c9aca114ac09d8b6bf40e7ef34a7cf189cf66adf492e",
+    "packages/web-compiler/typed/array-from.mjs": "5e0acb70785a9fc0f1ee6cd73e48557bf611b8ff29b51b3acff96d13cd7e90b9",
+    "packages/web-compiler/typed/bindings.mjs": "1b81552dd27629c7a9f05b289767422e23b0fa6869258c35c19ab965de375e97",
+    "packages/web-compiler/typed/bridge.mjs": "d0354b1dfb0cd6586ae2b560b32534dde8a5937278a470181c7a8bbe21e2616f",
+    "packages/web-compiler/typed/closures.mjs": "919848d87b3d94460254574106fefd61fa39f1d4d86fa4f8cea51d883b49fe5a",
+    "packages/web-compiler/typed/coverage.mjs": "816dbd66b2d0eb1c6f6371b1e85ebad2ec2ed247724843554608e8112b92a4d2",
+    "packages/web-compiler/typed/infer-records.mjs": "b15ac52d0050f06379112185a8804eb19927b2556b9f31d87f84bed3dec45563",
+    "packages/web-compiler/typed/numeric-values.mjs": "fa51680e40ffd079f19f90cdd7856a95e3e857082d8d96396d86e90863e38f70",
+    "packages/web-compiler/typed/parameters.mjs": "82d49d3d077cf7f4d99ed6294c4a42cbc7addcaa87251a9899a9d0316ccdd84b",
+    "packages/web-compiler/typed/record-shapes.mjs": "cd772b4fe4fd3988a2249527a4e79460d2de1ae3bccf295ed5363cc983049a4b",
+    "packages/web-compiler/typed/records.mjs": "cdb32dd4fc4acf3a5359d60415a964ceeaa015320a05b373e61dbc982bc0cf60",
+    "packages/web-compiler/typed/scalar.mjs": "977635082175ccda874578cc2b091c4fe9a74539cc674193237064f567e228a7",
+    "packages/web-compiler/typed/strings.mjs": "25452a53cd9abb74313407f776502e5454ff89b9318e164a0153ebc0da00908f",
+    "packages/web-compiler/typed/vectors.mjs": "e9a446dff5fb88e5ba4430f66fa0fb3ba8733346c5ea8e44f8001f6ede0033a2",
+    "packages/web-compiler/typed.mjs": "baedb9980a9a3986716d6a2bd2a41293c77204e01c5a2e7705b8706ee2882723",
+    "packages/web-compiler/test/typed.test.mjs": "1971263061ea579c11c1bbc7d280b06dd08b1ac37971f3ace8cb662c95d7b22b"
   },
   "internal_dependencies": {
     "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
@@ -26,8 +41,8 @@
     "@ink/lowering-css": "a0ed5dfacef8ab886589f63d52b9bbad31ae7d90",
     "@ink/lowering-jsx": "54587e3149b307683845dfbf0a13ac6fd77eb6b8",
     "@ink/lowering-tsx": "cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
-    "@ink/web-runtime": "420c7032bbe99104678fcee5b6118664cc39b3b6"
+    "@ink/web-runtime": "8ec1fbd4f09087c1cc5bf83b39437ba577acdc69"
   },
-  "previous_public_commit": "63dc82f752ba2cbc384c1372c47b51a023a27e0e",
+  "previous_public_commit": "efda82c53f835a3695e114cc1eacf6ab96365451",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }
