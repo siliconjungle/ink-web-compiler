@@ -1,6 +1,6 @@
 {
   "format": "ink-web-public-source-export-v2",
-  "source_revision": "40b0aed4083085fa93bcabb2850583b54aac2f25",
+  "source_revision": "4135599856e5e7ea03b855245ae0d90c15b1c3fb",
   "source_package": "@ink/web-compiler",
   "source_files": {
     "packages/web-compiler/cli.mjs": "b52f52711eb03d68ce32db720c5a10733f5940fe5d2468b21ab1fb8ee0d84b0e",
@@ -25,13 +25,16 @@
     "packages/web-compiler/typed/scalar.mjs": "977635082175ccda874578cc2b091c4fe9a74539cc674193237064f567e228a7",
     "packages/web-compiler/typed/strings.mjs": "25452a53cd9abb74313407f776502e5454ff89b9318e164a0153ebc0da00908f",
     "packages/web-compiler/typed/vectors.mjs": "e9a446dff5fb88e5ba4430f66fa0fb3ba8733346c5ea8e44f8001f6ede0033a2",
-    "packages/web-compiler/typed.mjs": "baedb9980a9a3986716d6a2bd2a41293c77204e01c5a2e7705b8706ee2882723",
-    "packages/web-compiler/test/typed.test.mjs": "1971263061ea579c11c1bbc7d280b06dd08b1ac37971f3ace8cb662c95d7b22b"
+    "packages/web-compiler/typed.mjs": "78d2af2a009d7bd6ccd81f5445262d675fbbe3cfed0682b97b661e9dd327bb52",
+    "packages/web-compiler/test/typed.test.mjs": "1971263061ea579c11c1bbc7d280b06dd08b1ac37971f3ace8cb662c95d7b22b",
+    "packages/web-compiler/javascript-input.mjs": "b32439acea52ab581bc7350f3c823e7be287d51b6d2ab747146792e74dec53db",
+    "packages/web-compiler/typed/automatic.mjs": "058f8fa39cd64663d7dd7de3d46894358cde8a096b3398dc15914e6839d432d4",
+    "packages/web-compiler/test/javascript-input.test.mjs": "bf96c21e768da7679abf09036dcad87bc9f72f5f0cd8a11dd2de9e28e5c4eb82"
   },
   "internal_dependencies": {
     "@ink/web-ir": "2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/raising-javascript": "b0d1c5dd602d5ab14d4df0930486a5d3e927dc0b",
+    "@ink/raising-javascript": "a8a238863438a00634b5c8d0655595736b82203e",
     "@ink/raising-typescript": "837de3fb4460205b9ba40af397688492ddd6d836",
     "@ink/raising-jsx": "d08c81031f0a7c080125a58637b650a94f037f2a",
     "@ink/raising-tsx": "96a8a1f262e148dd6622380b3ca403a25aa3adc4",
@@ -43,6 +46,6 @@
     "@ink/lowering-tsx": "cbdbd060be5ba54a7fb3c9720e85337f91a8d77a",
     "@ink/web-runtime": "8ec1fbd4f09087c1cc5bf83b39437ba577acdc69"
   },
-  "previous_public_commit": "efda82c53f835a3695e114cc1eacf6ab96365451",
+  "previous_public_commit": "752e994aceb4121fef8b56c9cefcfa0b296213f6",
   "scope": "Exact authored implementation/runtime source with derived repository/dependency/documentation metadata. Preserves public Git ancestry. Publication is not a source-equivalence or full language/browser/target/performance claim."
 }

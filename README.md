@@ -128,4 +128,31 @@ getters, missing fields and implicit user conversions require other semantics.
 immutable source tree one file at a time without executing the project.
 Candidate emission, admission, execution and equivalence are separate checks.
 
+## Standalone JavaScript input
+
+Pass the same Ink compiler to the input driver and to the output build.
+
+```sh
+node javascript-input.mjs source.js --compiler "$INK" --target ink -o build/source.ink
+"$INK" build build/source.ink --target javascript -o build/compiled.mjs
+node javascript-input.mjs source.js --compiler "$INK" --target javascript -o build/api.mjs
+```
+
+The first two commands produce the normal Ink JavaScript module. The last
+command combines input and output in one step and adds named ESM exports for
+typed functions. Move the output and its sibling `ink-deps-*` directory
+together. The compiler checks the generated Ink before publication. No
+application JavaScript executes during source conversion.
+
+Automatic mode infers restricted domains for function-only modules. Numeric
+arguments are the default. The JSON result reports domains, inferred status,
+mode and exported names. Keep the output inside those domains, or select
+`--mode machine` for supported strict JavaScript module semantics and the
+resumable state interface. The automatic path falls back to that interface
+for dynamic initialization. Target callers must check the selected mode.
+Use `--mode typed` to require a typed result or `--signatures entries.json`
+to specify exact typed functions. JavaScript object identity, prototypes and
+unrestricted built-ins remain outside the typed value domain. The full language,
+host APIs and general source equivalence remain open.
+
 Install this development library from `git+https://github.com/siliconjungle/ink-web-compiler.git`. Internal dependencies use full Git commit pins. An npm registry release and complete web-platform support are not implied.

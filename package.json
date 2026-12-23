@@ -6,12 +6,13 @@
   "exports": {
     ".": "./index.mjs",
     "./typed": "./typed.mjs",
-    "./typed/*": "./typed/*.mjs"
+    "./typed/*": "./typed/*.mjs",
+    "./javascript-input": "./javascript-input.mjs"
   },
   "dependencies": {
     "@ink/web-ir": "git+https://github.com/siliconjungle/ink-web-ir.git#2e58c36d0a9b7577856936a314f567d83c502b8d",
     "@ink/web-syntax": "git+https://github.com/siliconjungle/ink-web-syntax.git#96b40f016100b7be549ae294997e8602c2fbfca2",
-    "@ink/raising-javascript": "git+https://github.com/siliconjungle/ink-raising-javascript.git#b0d1c5dd602d5ab14d4df0930486a5d3e927dc0b",
+    "@ink/raising-javascript": "git+https://github.com/siliconjungle/ink-raising-javascript.git#a8a238863438a00634b5c8d0655595736b82203e",
     "@ink/raising-typescript": "git+https://github.com/siliconjungle/ink-raising-typescript.git#837de3fb4460205b9ba40af397688492ddd6d836",
     "@ink/raising-jsx": "git+https://github.com/siliconjungle/ink-raising-jsx.git#d08c81031f0a7c080125a58637b650a94f037f2a",
     "@ink/raising-tsx": "git+https://github.com/siliconjungle/ink-raising-tsx.git#96a8a1f262e148dd6622380b3ca403a25aa3adc4",

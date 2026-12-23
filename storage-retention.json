@@ -30,6 +30,10 @@
       "reason": "Published source, license or regression input for the library."
     },
     {
+      "path": "javascript-input.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
       "path": "package.json",
       "reason": "Published source, license or regression input for the library."
     },
@@ -58,6 +62,10 @@
       "reason": "Published source, license or regression input for the library."
     },
     {
+      "path": "test/javascript-input.test.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
       "path": "test/package.test.mjs",
       "reason": "Published source, license or regression input for the library."
     },
@@ -71,6 +79,10 @@
     },
     {
       "path": "typed/array-from.mjs",
+      "reason": "Published source, license or regression input for the library."
+    },
+    {
+      "path": "typed/automatic.mjs",
       "reason": "Published source, license or regression input for the library."
     },
     {

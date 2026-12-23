@@ -1,7 +1,8 @@
 // Parameterised, synchronous JS functions over declared value domains.
 // Discovering a possible signature grants no authority to change a caller.
 import {scriptAst,ts} from '@ink/web-syntax';
-import {validateUnit,WebDiagnostic} from '@ink/web-ir';
+import {parseJavaScriptModule} from '@ink/raising-javascript';
+import {WebDiagnostic} from '@ink/web-ir';
 import {runtimeFile} from '@ink/web-runtime';
 import {emitScalarInk} from './typed/scalar.mjs';
 import {inferClosure,emitClosureInk,inferredSignature} from './typed/closures.mjs';
@@ -13,7 +14,7 @@ export {emitScalarInk as emitFunctionInk, inferClosure, emitClosureInk, inferred
 export {measureSource} from './typed/coverage.mjs';
 
 function sourceFunctions(unit){
-  validateUnit(unit,new Set(['javascript']));
+  parseJavaScriptModule(unit);
   const file=scriptAst(unit);
   const functions=[];
   function visit(fn){
