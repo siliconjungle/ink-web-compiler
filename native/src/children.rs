@@ -180,22 +180,7 @@ impl Cx {
                     return Ok(V::Undefined);
                 }
                 let handle = cx.call(env[1], V::Undefined, &[])?;
-                if cx.is_function(reference) {
-                    let cleanup = cx.call(reference, V::Undefined, &[handle])?;
-                    if cx.is_function(cleanup) {
-                        return Ok(cleanup);
-                    }
-                } else {
-                    cx.apply_ref(reference, handle)?;
-                }
-                Ok(cx.function(
-                    "releaseHandle",
-                    |cx, env, _, _| {
-                        cx.apply_ref(env[0], V::Null)?;
-                        Ok(V::Undefined)
-                    },
-                    &[reference],
-                ))
+                cx.attach_ref(reference, handle)
             },
             &[reference, create],
         );
@@ -206,7 +191,7 @@ impl Cx {
             values.push(reference);
             self.array(values)
         };
-        self.memo("useEffect", attach, deps)?;
+        self.memo("useImperativeHandle", attach, deps)?;
         Ok(V::Undefined)
     }
 }

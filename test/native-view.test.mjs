@@ -647,3 +647,41 @@ test('imperative handles update for dependencies, release refs and observe the n
   assert.equal(text(run([...seq,click('#print')],['#info']),'#info'),'root out1 in0/cleanup/in1/cleanup/out1');
   assert.equal(text(run([...seq,click('#hide'),click('#print')],['#info']),'#info'),'root none in0/cleanup/in1/cleanup/out1/cleanup');
 });
+
+test('native commits expose child refs before parent layout effects and release callbacks exactly once',native,t=>{
+  const source=`import {createRef,useState,useEffect,useLayoutEffect,useInsertionEffect,useImperativeHandle} from 'react';
+    const log=[];
+    const ref=createRef();
+    const track=node=>{
+      if(!node) {log.push("unexpected-null");return;}
+      log.push("attach-"+node.id);
+      return ()=>{log.push("detach-"+node.id)};
+    };
+    function Child({id,handle}) {
+      useImperativeHandle(handle,()=>({label:id}),[id]);
+      useLayoutEffect(()=>{log.push("child-"+id)},[id]);
+      useEffect(()=>{log.push("passive-"+id)},[id]);
+      return <button ref={track} id={id} key={id}>{id}</button>
+    }
+    export default function Form(){
+      const [id,choose]=useState("first");
+      const [report,show]=useState("-");
+      useEffect(()=>{log.push("parent-"+id)},[id]);
+      useInsertionEffect(()=>{log.push("insert-"+id)},[id]);
+      useLayoutEffect(()=>{log.push("layout-"+(ref.current?.label??"gone"))},[id]);
+      return <main>
+        {id && <Child id={id} handle={ref}/>}
+        <button id="choose" onClick={()=>choose("next")}>Choose</button>
+        <button id="hide" onClick={()=>choose("")}>Hide</button>
+        <button id="log" onClick={()=>show(log.join(","))}>Log</button>
+        <output>{report}</output>
+      </main>
+    }`;
+  const {run}=isolate(t,compileView('phases.jsx',{source}));
+  const frame=run([click('#choose'),click('#hide'),click('#log')],['output']);
+  assert.equal(text(frame,'output'),[
+    'insert-first','attach-first','child-first','layout-first','passive-first','parent-first',
+    'detach-first','insert-next','attach-next','child-next','layout-next','passive-next','parent-next',
+    'detach-next','insert-','layout-gone','parent-'
+  ].join(','));
+});

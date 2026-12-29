@@ -172,27 +172,14 @@ impl Cx {
             },
             &[cell, obj],
         );
-        self.memo("useEffect", lifetime, self.array(vec![]))?;
+        self.memo("useLayoutEffect", lifetime, self.array(vec![]))?;
         let reference = self.get(props, "ref")?;
         let attach = self.function(
             "classRef",
-            |cx, env, _, _| {
-                if env[0].nullish() {
-                    return Ok(V::Undefined);
-                }
-                cx.apply_ref(env[0], env[1])?;
-                Ok(cx.function(
-                    "detach",
-                    |cx, env, _, _| {
-                        cx.apply_ref(env[0], V::Null)?;
-                        Ok(V::Undefined)
-                    },
-                    &[env[0]],
-                ))
-            },
+            |cx, env, _, _| cx.attach_ref(env[0], env[1]),
             &[reference, obj],
         );
-        self.memo("useEffect", attach, self.array(vec![reference]))?;
+        self.memo("useLayoutEffect", attach, self.array(vec![reference]))?;
         let completion = self.function(
             "commitClass",
             |cx, env, _, _| {
@@ -224,7 +211,7 @@ impl Cx {
                 self.array(done),
             ],
         );
-        self.memo("useEffect", completion, V::Undefined)?;
+        self.memo("useLayoutEffect", completion, V::Undefined)?;
         self.get(cell, "view")
     }
 }

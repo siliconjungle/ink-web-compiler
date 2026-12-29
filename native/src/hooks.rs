@@ -2,15 +2,17 @@
 //! key is part of the position, so keyed children keep state across moves.
 
 use crate::{Cx, Result, V, arg, value::Data};
-use std::collections::{HashMap, HashSet, VecDeque};
+use indexmap::IndexMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(crate) struct Hooks {
     path: String,
     index: usize,
     live: HashSet<String>,
-    slots: HashMap<(String, usize), Slot>,
-    effects: VecDeque<(String, usize)>,
+    slots: IndexMap<(String, usize), Slot>,
+    effects: Vec<(String, usize)>,
+    finished: HashMap<String, usize>,
     context: Vec<(V, V)>,
     pub(crate) timers: Vec<Timer>,
     next_timer: u64,
@@ -46,7 +48,11 @@ impl Hooks {
         }
     }
     pub(crate) fn start(&mut self) {
-        self.live.clear()
+        self.live.clear();
+        self.finished.clear();
+    }
+    pub(crate) fn finish(&mut self, path: String) {
+        self.finished.insert(path, self.finished.len());
     }
     pub(crate) fn enter(&mut self, path: &str) -> Result<()> {
         if !self.live.insert(path.to_string()) {
@@ -135,8 +141,11 @@ impl Cx {
             fun
         };
         let mut hooks = self.hooks.borrow_mut();
-        if kind == "useEffect" {
-            hooks.effects.push_back(pos.clone());
+        if matches!(
+            kind,
+            "useEffect" | "useLayoutEffect" | "useInsertionEffect" | "useImperativeHandle"
+        ) {
+            hooks.effects.push(pos.clone());
         }
         hooks.slots.insert(
             pos,
@@ -149,41 +158,57 @@ impl Cx {
         );
         Ok(value)
     }
-    pub(crate) fn commit(&self) -> Result<()> {
-        let mut cleanups = Vec::new();
+    /// A synchronous native commit still observes the order of the three
+    /// effect phases. Finish children first and retain source order among
+    /// hooks in one component. A ref is available to its parent's layout hook.
+    pub(crate) fn commit(&self, attach: impl FnOnce() -> Result<()>) -> Result<()> {
+        fn phase(kind: &str) -> usize {
+            match kind {
+                "useInsertionEffect" => 0,
+                "useLayoutEffect" | "useImperativeHandle" => 1,
+                _ => 2,
+            }
+        }
+        let mut removed = [Vec::new(), Vec::new(), Vec::new()];
+        let mut work = [Vec::new(), Vec::new(), Vec::new()];
         {
             let mut hooks = self.hooks.borrow_mut();
-            let Hooks { live, slots, .. } = &mut *hooks;
+            let Hooks {
+                live,
+                slots,
+                finished,
+                effects,
+                ..
+            } = &mut *hooks;
             slots.retain(|(path, _), slot| {
                 if live.contains(path) {
                     return true;
                 }
-                cleanups.push(slot.cleanup);
+                removed[phase(slot.kind)].push(slot.cleanup);
                 false
             });
-        }
-        for c in cleanups {
-            if self.is_function(c) {
-                self.call(c, V::Undefined, &[])?;
+            effects.sort_by_key(|(path, _)| finished.get(path).copied());
+            for pos in effects.drain(..) {
+                if let Some(slot) = slots.get(&pos) {
+                    work[phase(slot.kind)].push((pos, slot.cleanup, slot.value));
+                }
             }
         }
-        loop {
-            let Some(pos) = self.hooks.borrow_mut().effects.pop_front() else {
-                break;
-            };
-            let (cleanup, effect) = {
-                let h = self.hooks.borrow();
-                let Some(slot) = h.slots.get(&pos) else {
-                    continue;
-                };
-                (slot.cleanup, slot.value)
-            };
-            if self.is_function(cleanup) {
-                self.call(cleanup, V::Undefined, &[])?;
+        let mut attach = Some(attach);
+        for (phase, (cleanups, effects)) in removed.into_iter().zip(work).enumerate() {
+            for callback in cleanups.into_iter().chain(effects.iter().map(|x| x.1)) {
+                if self.is_function(callback) {
+                    self.call(callback, V::Undefined, &[])?;
+                }
             }
-            let cleanup = self.call(effect, V::Undefined, &[])?;
-            if let Some(slot) = self.hooks.borrow_mut().slots.get_mut(&pos) {
-                slot.cleanup = cleanup
+            if phase == 1 {
+                attach.take().unwrap()()?;
+            }
+            for (pos, _, effect) in effects {
+                let cleanup = self.call(effect, V::Undefined, &[])?;
+                if let Some(slot) = self.hooks.borrow_mut().slots.get_mut(&pos) {
+                    slot.cleanup = cleanup;
+                }
             }
         }
         Ok(())
@@ -349,11 +374,12 @@ impl Cx {
             ),
             "useEffect" | "useLayoutEffect" | "useInsertionEffect" => self.function(
                 name,
-                |cx, _, _, args| {
-                    cx.memo("useEffect", arg(args, 0), arg(args, 1))?;
+                |cx, env, _, args| {
+                    let V::Lit(kind) = env[0] else { unreachable!() };
+                    cx.memo(kind, arg(args, 0), arg(args, 1))?;
                     Ok(V::Undefined)
                 },
-                &[],
+                &[V::Lit(name)],
             ),
             "useId" => self.function(
                 name,

@@ -116,7 +116,8 @@ impl App {
                 styles::attach(&mut self.dom, self.tree.owner(), &self.book.sheet)?;
                 resize = false;
             }
-            self.cx.commit()?;
+            self.cx
+                .commit(|| self.tree.attach_refs(&self.cx, &mut self.dom))?;
         }
         Err("Too many consecutive state updates while rendering".into())
     }

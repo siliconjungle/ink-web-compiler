@@ -27,7 +27,8 @@ struct Node {
 pub(crate) struct Tree {
     roots: Vec<Mounted>,
     pub(crate) listeners: HashMap<NodeId, HashMap<String, V>>,
-    refs: HashMap<NodeId, V>,
+    refs: HashMap<NodeId, (V, V)>,
+    attach: Vec<(NodeId, V)>,
 }
 struct Mounted {
     id: NodeId,
@@ -322,7 +323,9 @@ impl Cx {
                     self.hooks.borrow_mut().enter(&component_path)?;
                     let val = self.call(tag, V::Undefined, &[props, self.get(props, "ref")?])?;
                     self.hooks.borrow_mut().leave()?;
-                    return self.expand(val, &component_path, 0, svg, out, depth + 1);
+                    self.expand(val, &component_path, 0, svg, out, depth + 1)?;
+                    self.hooks.borrow_mut().finish(component_path);
+                    return Ok(());
                 }
                 if matches!(self.data(tag), Some(Data::Object(_)))
                     && self.get(tag, "Provider")? == tag
@@ -386,7 +389,11 @@ impl Tree {
         self.roots[0].id
     }
     pub(crate) fn roots(&self) -> Vec<V> {
-        let mut roots = self.refs.values().copied().collect::<Vec<_>>();
+        let mut roots = self
+            .refs
+            .values()
+            .flat_map(|&(reference, cleanup)| [reference, cleanup])
+            .collect::<Vec<_>>();
         for handlers in self.listeners.values() {
             roots.extend(handlers.values())
         }
@@ -427,10 +434,17 @@ impl Tree {
         self.roots = self.reconcile(cx, dom, root, old, doc, book)?;
         Ok(())
     }
+    pub(crate) fn attach_refs(&mut self, cx: &Cx, dom: &mut BaseDocument) -> Result<()> {
+        for (id, reference) in self.attach.drain(..) {
+            let cleanup = cx.attach_ref(reference, cx.target(dom, id))?;
+            self.refs.insert(id, (reference, cleanup));
+        }
+        Ok(())
+    }
     fn release(&mut self, cx: &Cx, mounted: &Mounted) -> Result<()> {
         self.listeners.remove(&mounted.id);
-        if let Some(r) = self.refs.remove(&mounted.id) {
-            cx.apply_ref(r, V::Null)?;
+        if let Some((_, r)) = self.refs.remove(&mounted.id) {
+            cx.call(r, V::Undefined, &[])?;
         }
         for child in &mounted.children {
             self.release(cx, child)?
@@ -539,12 +553,11 @@ impl Tree {
                     .insert(id, std::mem::take(&mut node.handlers));
             }
             if node.reference != prev.as_ref().map(|x| x.reference).unwrap_or_default() {
-                if let Some(r) = self.refs.remove(&id) {
-                    cx.apply_ref(r, V::Null)?;
+                if let Some((_, r)) = self.refs.remove(&id) {
+                    cx.call(r, V::Undefined, &[])?;
                 }
                 if !node.reference.nullish() {
-                    self.refs.insert(id, node.reference);
-                    cx.apply_ref(node.reference, cx.target(dom, id))?;
+                    self.attach.push((id, node.reference));
                 }
             }
             let child_nodes = std::mem::take(&mut node.children);
@@ -563,12 +576,29 @@ impl Tree {
     }
 }
 impl Cx {
-    pub(crate) fn apply_ref(&self, reference: V, value: V) -> Result<()> {
+    pub(crate) fn attach_ref(&self, reference: V, value: V) -> Result<V> {
+        if reference.nullish() {
+            return Ok(V::Undefined);
+        }
         if self.is_function(reference) {
-            self.call(reference, V::Undefined, &[value])?;
+            let cleanup = self.call(reference, V::Undefined, &[value])?;
+            if self.is_function(cleanup) {
+                return Ok(cleanup);
+            }
         } else {
             self.set(reference, "current", value)?;
         }
-        Ok(())
+        Ok(self.function(
+            "detachRef",
+            |cx, env, _, _| {
+                if cx.is_function(env[0]) {
+                    cx.call(env[0], V::Undefined, &[V::Null])?;
+                } else {
+                    cx.set(env[0], "current", V::Null)?;
+                }
+                Ok(V::Undefined)
+            },
+            &[reference],
+        ))
     }
 }
