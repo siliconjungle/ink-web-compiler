@@ -1,0 +1,123 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,12 +2,12 @@
+ name = "blitz-dom"
+ description = "Blitz DOM implementation"
+ documentation = "https://docs.rs/blitz-dom"
+-version.workspace = true
+-license.workspace = true
+-repository.workspace = true
+-categories.workspace = true
+-edition.workspace = true
+-rust-version.workspace = true
++version = "0.3.0-beta.8"
++license = "MIT OR Apache-2.0"
++repository = "https://github.com/dioxuslabs/blitz"
++categories = ["gui"]
++edition = "2024"
++rust-version = "1.96.0"
+
+ [features]
+ default = [
+@@ -46,60 +46,60 @@
+
+ [dependencies]
+ # Blitz dependencies
+-blitz-traits = { workspace = true }
+-stylo_taffy = { workspace = true, features = ["default"] }
+-debug_timer = { workspace = true }
++blitz-traits = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
++stylo_taffy = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", features = ["default"] }
++debug_timer = { version = "0.1.2", git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
+
+ # Servo dependencies
+-style = { workspace = true }
+-selectors = { workspace = true }
+-cssparser = { workspace = true }
+-style_config = { workspace = true }
+-style_traits = { workspace = true }
+-style_dom = { workspace = true }
+-app_units = { workspace = true }
+-euclid = { workspace = true }
+-atomic_refcell = { workspace = true }
+-markup5ever = { workspace = true }
+-smallvec = { workspace = true }
+-thin-vec = { workspace = true }
++style = { version = "0.26.0", package = "stylo" }
++selectors = { version = "0.44.0", package = "selectors" }
++cssparser = { version = "0.38.0" }
++style_config = { version = "0.26.0", package = "stylo_static_prefs" }
++style_traits = { version = "0.26.0", package = "stylo_traits" }
++style_dom = { version = "0.26.0", package = "stylo_dom" }
++app_units = { version = "0.7.5" }
++euclid = { version = "0.22" }
++atomic_refcell = { version = "0.1.13" }
++markup5ever = { version = "0.40.0" }
++smallvec = { version = "1" }
++thin-vec = { version = "0.2" }
+
+ # DioxusLabs dependencies
+-taffy = { workspace = true }
+-anyrender = { workspace = true, optional = true }
++taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "grid_lanes", "block_layout", "content_size", "calc", "detailed_layout_info"] }
++anyrender = { version = "0.16.0", optional = true }
+
+ # Linebender/Fontations dependencies
+-accesskit = { workspace = true, optional = true }
+-parlance = { workspace = true }
+-parley = { workspace = true }
+-parley_web = { workspace = true }
+-skrifa = { workspace = true }
+-linebender_resource_handle = { workspace = true }
+-color = { workspace = true }
+-kurbo = { workspace = true }
++accesskit = { version = "0.25", optional = true }
++parlance = { version = "0.1.2", default-features = false, features = ["std"] }
++parley = { version = "0.14", default-features = false, features = ["std"] }
++parley_web = { version = "0.2.0", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
++skrifa = { version = "0.50", default-features = false, features = ["std"] }
++linebender_resource_handle = { version = "0.1" }
++color = { version = "0.3" }
++kurbo = { version = "0.13.1" }
+
+ # Other dependencies
+-slotmap = { workspace = true }
+-bitflags = { workspace = true }
+-tracing = { workspace = true, optional = true }
+-rayon = { workspace = true }
++slotmap = { version = "1.0.7" }
++bitflags = { version = "2.8.0" }
++tracing = { version = "0.1.40", optional = true }
++rayon = { version = "1" }
+
+ # Media & Decoding
+-image = { workspace = true }
+-usvg = { workspace = true, optional = true }
+-icu_properties = { workspace = true, optional = true }
+-png = { workspace = true, optional = true }
+-svgtypes = { workspace = true, optional = true }
+-wuff = { workspace = true, optional = true }
+-html-escape = { workspace = true }
+-percent-encoding = { workspace = true }
++image = { version = "0.25.6", default-features = false }
++usvg = { version = "0.51.0", default-features = false, features = ["text", "svgz"], optional = true }
++icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"], optional = true }
++png = { version = "0.18", optional = true }
++svgtypes = { version = "0.16.2", optional = true }
++wuff = { version = "0.2", optional = true }
++html-escape = { version = "0.2.13" }
++percent-encoding = { version = "2.3.1" }
+
+ # IO & Networking
+-url = { workspace = true }
++url = { version = "2.5.0" }
+
+ # Input
+-keyboard-types = { workspace = true }
+-cursor-icon = { workspace = true }
+-thread_local = { workspace = true, optional = true }
++keyboard-types = { version = "0.8" }
++cursor-icon = { version = "1" }
++thread_local = { version = "1", optional = true }
+
+ # WASM

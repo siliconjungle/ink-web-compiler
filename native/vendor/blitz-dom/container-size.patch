@@ -1,0 +1,61 @@
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -306,6 +306,37 @@
+         &self.layout_data().unrounded_layout
+     }
+
++    /// The physical content box of the last layout, in unrounded CSS pixels.
++    /// Size queries can run during styling, before a box has any layout data.
++    pub fn query_container_content_box(
++        &self,
++        display: &style::values::specified::Display,
++    ) -> Option<(f32, f32)> {
++        if display.is_none() || display.is_contents() || display.is_inline_flow() {
++            return None;
++        }
++        let data = self.try_layout_data()?;
++        let layout = &data.unrounded_layout;
++        let width = (layout.content_box_width() - layout.scrollbar_size.width).max(0.);
++        let height = (layout.content_box_height() - layout.scrollbar_size.height).max(0.);
++        // As in physical_unrounded_geometry, Taffy stores each unrounded
++        // box in its placer's axes, which can differ from the subject's.
++        #[cfg(feature = "writing-mode")]
++        {
++            let placer = if self.is_root_element() {
++                data
++            } else {
++                self.tree()
++                    .get(self.containing_block()?)?
++                    .try_layout_data()?
++            };
++            if placer.writing_mode.is_vertical() {
++                return Some((height, width));
++            }
++        }
++        Some((width, height))
++    }
++
+     #[inline]
+     pub fn unrounded_layout_mut(&mut self) -> &mut Layout {
+         &mut self.layout_data_mut().unrounded_layout
+--- a/src/stylo/dom.rs
++++ b/src/stylo/dom.rs
+@@ -710,10 +710,15 @@
+
+     fn query_container_size(
+         &self,
+-        _display: &style::values::specified::Display,
++        display: &style::values::specified::Display,
+     ) -> euclid::default::Size2D<Option<app_units::Au>> {
+-        // FIXME: Implement container queries. For now this effectively disables them without panicking.
+-        Default::default()
++        let Some((width, height)) = self.query_container_content_box(display) else {
++            return Default::default();
++        };
++        euclid::default::Size2D::new(
++            Some(app_units::Au::from_f32_px(width)),
++            Some(app_units::Au::from_f32_px(height)),
++        )
+     }
+
+     fn each_custom_state<F>(&self, _callback: F)

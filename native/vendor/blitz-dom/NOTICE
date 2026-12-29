@@ -1,0 +1,47 @@
+blitz-dom 0.3.0-beta.8 from DioxusLabs/Blitz
+https://github.com/DioxusLabs/blitz/tree/5a130bcb418d6d51215196f982bf7b26a73d4512/packages/blitz-dom
+
+The Rust crate is distributed under MIT OR Apache-2.0. The upstream license
+texts are in LICENSE-MIT and LICENSE-APACHE. The bundled default.css retains
+its Mozilla Public License 2.0 notice. The original Mozilla Bullet font
+(Mats Palmgren) is included unchanged. See ../selectors/LICENSE for the
+MPL 2.0 text. The original CSS and font remain available at the URL above.
+
+This directory contains the package's source, two built-in assets and its
+manifest. No other Blitz packages or workspace applications are copied.
+The following patches document every local change to the pinned files.
+
+  manifest.patch
+    Resolve inherited workspace package fields and dependencies in Cargo.toml
+    for use outside the upstream workspace. Sibling packages still resolve to
+    the same Git revision, with their original dependency features.
+
+  container-size.patch
+    src/node/node.rs adds Node::query_container_content_box. It reports the
+    last unrounded physical content box, accounting for scrollbars and the
+    coordinate system of a vertical layout parent.
+    src/stylo/dom.rs connects TElement::query_container_size to this box for
+    Stylo's container-relative lengths. The Ink host handles invalidation.
+
+The pinned local Git tree for packages/blitz-dom is
+810ff46a5192d2b78ed05501c18a9d568bca9d3a.
+The tar archive of the exact committed inputs has SHA-256
+bb00044be5cc25e11bbe0087646a4e4058b0ce6f5d8a0e91991d48000d6de636.
+The installed source, manifest, assets and two license texts have SHA-256
+617365447f3798e4b9d600bb37d1ba8e58c77cfd66998b39b000594becd56346
+using the relative-name and file-digest sequence in regenerate.mjs.
+
+For an offline integrity check, run from this directory
+    node regenerate.mjs --check
+
+To verify against a local Blitz checkout containing the pinned commit, run
+    node regenerate.mjs --check /path/to/blitz
+
+To regenerate, omit --check. A .tar file can be supplied in place of the
+checkout. Create it from the root of the upstream Git repository using
+    git -c tar.umask=0002 archive --format=tar \
+      5a130bcb418d6d51215196f982bf7b26a73d4512 -- Cargo.toml \
+      LICENSE-APACHE LICENSE-MIT packages/blitz-dom > blitz-dom.tar
+
+Regeneration requires Node, Git and tar. It verifies the archive and the
+patches before installation. Normal builds do not invoke these commands.
