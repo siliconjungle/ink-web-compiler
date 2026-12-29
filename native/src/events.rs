@@ -64,6 +64,18 @@ impl Cx {
         if element.name.local == local_name!("img") {
             let source = element.attr(local_name!("src")).unwrap_or_default();
             let _ = self.set(target, "currentSrc", self.string(source));
+            let size = match element.image_data() {
+                Some(blitz_dom::node::ImageData::Raster(image)) => {
+                    (image.width as f64, image.height as f64)
+                }
+                Some(blitz_dom::node::ImageData::Svg(image)) => {
+                    let (w, h) = image.intrinsic_size();
+                    (w as f64, h as f64)
+                }
+                _ => (0., 0.),
+            };
+            let _ = self.set(target, "naturalWidth", V::Num(size.0.floor()));
+            let _ = self.set(target, "naturalHeight", V::Num(size.1.floor()));
         }
         let _ = self.set(target, "dataset", dataset);
         target

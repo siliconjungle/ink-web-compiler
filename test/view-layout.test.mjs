@@ -80,6 +80,11 @@ function samples(png, width, height, scale, points, lines = []) {
 const pictureBoxes={'#art':[0,0,80,40],'#sized':[0,40,80,40],'#density':[0,80,80,40]};
 const cases = [
   {
+    title:'density-corrected intrinsic sizes yield to author dimensions',file:'intrinsic',
+    boxes:{'#dense':[0,0,40,20],'#choice':[0,20,120,60],'#override':[0,80,92,46],'#declared':[0,126,64,32]},
+    points:[[10,12,'18599b'],[70,56,'25764b'],[48,112,'25764b'],[46,146,'bd5331']],
+  },
+  {
     title:'responsive images choose the first matching source and width candidate', file:'picture',
     width:400, boxes:pictureBoxes, points:[[18,20,'25764b'],[36,60,'25764b'],[60,100,'bd5331']],
   },

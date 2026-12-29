@@ -27,7 +27,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "css-tree": "3.2.1",
-    "entities": "9.0.0"
+    "entities": "9.0.0",
+    "image-size": "2.4.0"
   },
   "bin": {
     "ink-web": "./cli.mjs"

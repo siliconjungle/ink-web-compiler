@@ -19,6 +19,7 @@ struct Node {
     handlers: HashMap<String, V>,
     reference: V,
     image: crate::images::Source,
+    intrinsic: Option<(f32, f32)>,
     inline: Option<InlineStyle>,
     dynamic: IndexMap<String, String>,
     children: Vec<Node>,
@@ -31,6 +32,7 @@ pub(crate) struct Tree {
     pub(crate) listeners: HashMap<NodeId, HashMap<String, V>>,
     refs: HashMap<NodeId, (V, V)>,
     targets: HashMap<NodeId, crate::refs::ElementRef>,
+    image_sizes: HashMap<NodeId, (f32, f32)>,
     attach: Vec<(NodeId, V)>,
 }
 struct Mounted {
@@ -263,8 +265,16 @@ impl Node {
             } else {
                 self.attrs.get("src").map(String::as_str)
             };
-            if let Some((url, _)) = inputs.select(media, fallback) {
+            if let Some((url, w, h)) = inputs.select(media, fallback) {
                 self.attrs.insert("src".into(), url.to_string());
+                if w > 0. && h > 0. && w.is_finite() && h.is_finite() {
+                    self.intrinsic = Some((w, h));
+                    // Apply a width hint only to an otherwise unsized image.
+                    // Native CSS sizing overrides a presentational hint.
+                    if !self.attrs.contains_key("width") && !self.attrs.contains_key("height") {
+                        self.attrs.insert("width".into(), w.to_string());
+                    }
+                }
             }
         }
         let mut first = None;
@@ -496,14 +506,24 @@ impl Tree {
     pub(crate) fn sync_refs(&self, cx: &Cx, dom: &BaseDocument) -> Result<()> {
         for (&id, target) in &self.targets {
             target.sync(cx, dom, id)?;
+            self.natural_size(cx, id, target.object)?;
+        }
+        Ok(())
+    }
+    fn natural_size(&self, cx: &Cx, id: NodeId, obj: V) -> Result<()> {
+        if let Some(&(w, h)) = self.image_sizes.get(&id) {
+            cx.set(obj, "naturalWidth", V::Num(f64::from(w.floor())))?;
+            cx.set(obj, "naturalHeight", V::Num(f64::from(h.floor())))?;
         }
         Ok(())
     }
     pub(crate) fn event_target(&self, cx: &Cx, dom: &BaseDocument, id: NodeId) -> Result<V> {
-        match self.targets.get(&id) {
-            Some(target) => target.sync(cx, dom, id),
-            None => Ok(cx.target(dom, id)),
-        }
+        let object = match self.targets.get(&id) {
+            Some(target) => target.sync(cx, dom, id)?,
+            None => cx.target(dom, id),
+        };
+        self.natural_size(cx, id, object)?;
+        Ok(object)
     }
     pub(crate) fn focus(&self, cx: &Cx, dom: &mut BaseDocument) -> bool {
         let Some((target, focus)) = cx.focus_request.take() else {
@@ -522,6 +542,7 @@ impl Tree {
     }
     fn release(&mut self, cx: &Cx, mounted: &Mounted) -> Result<()> {
         self.listeners.remove(&mounted.id);
+        self.image_sizes.remove(&mounted.id);
         if let Some((_, r)) = self.refs.remove(&mounted.id) {
             cx.call(r, V::Undefined, &[])?;
         }
@@ -628,6 +649,11 @@ impl Tree {
                 if prev.as_ref().and_then(|p| p.dynamic.get(k)) != Some(v) || changed {
                     dom.mutate().set_style_property(id, k, v)
                 }
+            }
+            if let Some(size) = node.intrinsic {
+                self.image_sizes.insert(id, size);
+            } else {
+                self.image_sizes.remove(&id);
             }
             if node.handlers.is_empty() {
                 self.listeners.remove(&id);

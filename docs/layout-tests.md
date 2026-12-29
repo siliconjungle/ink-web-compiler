@@ -27,11 +27,15 @@ only in the reference comparison.
 
 ## Coverage
 
-[Eleven cases](../test/view-layout.test.mjs) use six original HTML fixtures.
+[Twelve cases](../test/view-layout.test.mjs) use seven original HTML fixtures.
 Expected coordinates come from the dimensions below. The linked Web Platform
 Tests (WPT) cover related behaviours and provide examples for further testing.
 This suite runs its own fixtures independently of the upstream WPT harness.
 
+* [Intrinsic sizing](../test/layout-fixtures/intrinsic.html) measures
+  [density-corrected dimensions](https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width)
+  of a 2× source and a width-selected source. An explicit width attribute
+  and an author CSS rule take priority in two further examples.
 * [Picture](../test/layout-fixtures/picture.html) tests [source selection](https://html.spec.whatwg.org/multipage/images.html#updating-the-source-set)
   using separate local resources for art direction, width descriptors and
   density descriptors. It checks a 400 px viewport at 1× and 2×, then

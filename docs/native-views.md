@@ -165,9 +165,11 @@ apply at build time.
   functions. JSX can choose between literal sets in a conditional. The
   renderer chooses the first matching picture source and the lowest
   resolution meeting the screen density, falling back to the highest
-  available. It does not use browser cache heuristics. Give images
-  explicit dimensions when relying on a density descriptor. Generated
-  candidate strings and lazy auto-sizing are outside this implementation.
+  available. It does not use browser cache heuristics. The compiler reads
+  intrinsic pixel dimensions when available. An unsized candidate gets a
+  density-corrected width hint. Explicit width or height attributes and
+  stylesheet width can override that hint. Runtime-generated candidate
+  strings and lazy auto-sizing are outside this implementation.
 - Compiled HTML uses the Ink HTML front end. SVG presentation attributes and
   embedded image bytes still go through native graphics decoders. The
   supported property set, CSSOM exceptions, cascade and current painter

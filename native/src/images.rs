@@ -1,9 +1,10 @@
 //! Compiled responsive images. Each candidate carries its embedded URL,
-//! resource width (zero for density descriptors) and nominal resolution.
+//! resource width (zero for density descriptors), nominal resolution and
+//! the intrinsic pixel dimensions obtained by the compiler.
 //! The document selects again when a viewport or component changes.
 use crate::{Cx, V, styles::Media, value::Data};
 
-pub(crate) type Candidates = &'static [(&'static str, f32, f32)];
+pub(crate) type Candidates = &'static [(&'static str, f32, f32, f32, f32)];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Hint {
@@ -58,7 +59,7 @@ impl Source {
         &self,
         media: &Media,
         fallback: Option<&'a str>,
-    ) -> Option<(&'a str, f32)> {
+    ) -> Option<(&'a str, f32, f32)> {
         if self.urls.is_empty() {
             return None;
         }
@@ -66,9 +67,9 @@ impl Source {
         let density = media.scale;
         // Pick the least dense qualifying resource. If none qualify, use
         // the densest available one. A tie keeps the first authored entry.
-        let mut best: Option<(&str, f32)> = None;
-        let mut offer = |url, resolution: f32| {
-            let better = best.is_none_or(|(_, old)| {
+        let mut best: Option<(&str, f32, f32, f32)> = None;
+        let mut offer = |url, resolution: f32, width: f32, height: f32| {
+            let better = best.is_none_or(|(_, old, _, _)| {
                 if old >= density {
                     resolution >= density && resolution < old
                 } else {
@@ -76,19 +77,25 @@ impl Source {
                 }
             });
             if better {
-                best = Some((url, resolution));
+                best = Some((url, resolution, width, height));
             }
         };
         let mut include_default = true;
-        for &(url, w, x) in self.urls {
+        for &(url, w, x, width, height) in self.urls {
             if w > 0. || x == 1. {
                 include_default = false;
             }
-            offer(url, if w > 0. { w / size } else { x });
+            offer(url, if w > 0. { w / size } else { x }, width, height);
         }
         if include_default && let Some(url) = fallback.filter(|s| !s.is_empty()) {
-            offer(url, 1.);
+            offer(url, 1., 0., 0.);
         }
-        best
+        best.map(|(url, density, w, h)| {
+            if density > 0. {
+                (url, w / density, h / density)
+            } else {
+                (url, 0., 0.)
+            }
+        })
     }
 }

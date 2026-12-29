@@ -1,6 +1,7 @@
 // Parse candidate descriptors and sizes at build time. Only embedded assets,
 // numbers and native media predicates take part in runtime selection.
 import {parse, toPlainObject} from 'css-tree';
+import {imageSize} from 'image-size';
 import {Values} from './styles/values.mjs';
 import {media, mediaOperand} from './styles/media.mjs';
 import {float, quote} from './styles/common.mjs';
@@ -101,14 +102,33 @@ function closure(expression) {
   return '|'+(expression.includes('m.')?'m':'_')+'| '+expression;
 }
 
+// Density corrections need intrinsic pixels before the native layout pass.
+// Decode only the header in the compiler. A missing or malformed header is
+// left to the renderer, which also handles scalable images without a size.
+function dimensions(url) {
+  const comma=url.indexOf(',');
+  if (comma>0 && url.startsWith('data:image/')) {
+    try {
+      const data=url.slice(comma+1);
+      const bytes=url.slice(0,comma).endsWith(';base64')?Buffer.from(data,'base64'):Buffer.from(decodeURIComponent(data));
+      const {width,height,orientation}=imageSize(bytes);
+      if (Number.isFinite(width) && width>0 && Number.isFinite(height) && height>0)
+        return orientation>=5 && orientation<=8?[height,width]:[width,height];
+    } catch { /* no reliable intrinsic size */ }
+  }
+  return [0,0];
+}
+
 export function imageProperty(graph,file,tag,attr,text,skip=false) {
   if (tag!=='img' && tag!=='source') return;
   const ctx=new Values({filename:file,diagnostics:[]});
   const value=quote(text);
   switch (attr.toLowerCase()) {
     case 'srcset': {
-      const entries=skip?[]:candidates(text).map(({ref,width,scale})=>
-        '('+quote(graph.resource(ref,file))+','+float(width)+','+float(scale)+')');
+      const entries=skip?[]:candidates(text).map(({ref,width,scale})=>{
+        const url=graph.resource(ref,file);
+        return '('+quote(url)+','+[width,scale,...dimensions(url)].map(float).join(',')+')';
+      });
       return 'cx.image_candidates('+value+',&['+entries.join(',')+'])';
     }
     case 'sizes': return 'cx.image_sizes('+value+','+closure(sizeList(ctx,text))+')';

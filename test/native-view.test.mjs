@@ -771,3 +771,25 @@ test('responsive candidates handle commas inside URLs and reject unbundled remot
   ]);
   assert.throws(()=>compileView('remote.html',{source:'<img srcset="https://example.org/bad.png 2x">'}),/local compiled resource/);
 });
+
+test('density corrections and measured dimensions stay separate on source changes',native,t=>{
+  const source=`import {useRef,useState} from 'react';
+    export default function Card() {
+      const image=useRef(null);
+      const [small,set]=useState(false);
+      const [result,report]=useState('');
+      function measure() {
+        const node=image.current;
+        report([node.naturalWidth,node.naturalHeight,node.offsetWidth,node.offsetHeight].join('/'));
+      }
+      return <>
+        <img width={64} ref={image} srcSet={small?'clay.svg 2x':'sea.svg 1x'} alt="Sample"/>
+        <button id="toggle" onClick={()=>set(true)}>Change</button>
+        <button id="read" onClick={measure}>Measure</button>
+        <output>{result}</output>
+      </>;
+    }`;
+  const {run}=isolate(t,compileView(fileURLToPath(new URL('./layout-fixtures/images.jsx',import.meta.url)),{source}));
+  assert.equal(text(run([click('#read')],['output']),'output'),'80/40/64/32');
+  assert.equal(text(run([click('#toggle'),click('#read')],['output']),'output'),'40/20/64/32');
+});
