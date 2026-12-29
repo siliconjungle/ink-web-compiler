@@ -29,6 +29,10 @@ pub struct Metrics {
     pub rem: f32,
     pub viewport_width: f32,
     pub viewport_height: f32,
+    pub ancestor_width: f32,
+    pub ancestor_height: f32,
+    pub ancestor_inline: f32,
+    pub ancestor_block: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -184,10 +188,10 @@ impl Queries {
         // The closest eligible ancestor wins even when its condition is
         // false. Restore each prior answer on leaving the container.
         enum Step {
-            Visit(NodeId),
+            Visit(NodeId, f32, f32),
             Restore(Vec<(usize, bool)>),
         }
-        let mut stack = vec![Step::Visit(root.id)];
+        let mut stack = vec![Step::Visit(root.id, viewport_width, viewport_height)];
         let mut answers = vec![false; self.conditions.len()];
         let emit = |answers: &[bool], prefix: char, out: &mut String| {
             for (query, matched) in self.conditions.iter().zip(answers) {
@@ -197,14 +201,14 @@ impl Queries {
             }
         };
         while let Some(step) = stack.pop() {
-            let id = match step {
+            let (id, mut ancestor_width, mut ancestor_height) = match step {
                 Step::Restore(old) => {
                     for (index, value) in old {
                         answers[index] = value;
                     }
                     continue;
                 }
-                Step::Visit(id) => id,
+                Step::Visit(id, w, h) => (id, w, h),
             };
             let Some(node) = doc.get_node(id) else {
                 continue;
@@ -241,6 +245,18 @@ impl Queries {
                         rem,
                         viewport_width,
                         viewport_height,
+                        ancestor_width,
+                        ancestor_height,
+                        ancestor_inline: if vertical {
+                            ancestor_height
+                        } else {
+                            ancestor_width
+                        },
+                        ancestor_block: if vertical {
+                            ancestor_width
+                        } else {
+                            ancestor_height
+                        },
                     };
                     let names = style_box.get_container_name();
                     for (i, query) in self.conditions.iter().enumerate() {
@@ -255,6 +271,18 @@ impl Queries {
                         if answers[i] != answer {
                             prior.push((i, answers[i]));
                             answers[i] = answer;
+                        }
+                    }
+                    // A length in a condition is computed on the query
+                    // container itself. Its own box is available only to its
+                    // descendants. Each physical axis can have a different
+                    // nearest size container, independent of query names.
+                    if content.is_some() {
+                        if !vertical || kind.contains(v::ContainerType::SIZE) {
+                            ancestor_width = width;
+                        }
+                        if vertical || kind.contains(v::ContainerType::SIZE) {
+                            ancestor_height = height;
                         }
                     }
                 }
@@ -274,7 +302,12 @@ impl Queries {
             if !prior.is_empty() {
                 stack.push(Step::Restore(prior));
             }
-            stack.extend(node.children.iter().rev().copied().map(Step::Visit));
+            stack.extend(
+                node.children
+                    .iter()
+                    .rev()
+                    .map(|&id| Step::Visit(id, ancestor_width, ancestor_height)),
+            );
         }
         // Recompute dependent lengths even if no boolean breakpoint changed.
         // A former container that lost its type also invalidates its subtree.

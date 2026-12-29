@@ -108,6 +108,9 @@ function containerHtml() {
     '#inner {position:absolute;left:12px;top:24px;container:card / inline-size; width:90px;height:54px}',
     '#item {width:20px;height:12px;background:#aa0000}',
     '#strong {width:33px;height:4px} #other{width:15px;height:4px}',
+    '#metric{width:18px;height:8px;background:red}',
+    '#reading{position:absolute;left:0;top:42px;container:reading / size;width:56px;height:60px}',
+    '#needle{width:9px;height:4px}',
     '#moving {position:absolute;top:84px;left:12px;width:24px;height:10px;transition:width 1s linear}',
     '@supports (container-type:inline-size) {',
     ' @container deck (min-width:10em) and (height = 120px) and (orientation:landscape) {',
@@ -123,10 +126,15 @@ function containerHtml() {
     '@container (inline-size >= 0px) {.strong {width:93px} #other {width:88px}}',
     '@container not (width > 0px) {#other{height:40px}}',
     '@container deck not (width < 200px) {#moving{width:124px} #host{height:99px}}',
+    '@container card (width >= 70cqw) {#metric{width:64px}}',
+    '@container card (width >= calc(70cqi + 1px)) {#metric{height:9px}}',
+    '@container deck (width >= 91cqw) {#metric{background:lime}}',
+    '@container reading (width > 40cqw) and (height = 50cqh) {#needle{width:14px}}',
     '@layer lower { @container deck (200px = width) {#inner{width:120px}} }',
     '#item[*|ink-container-match] {width:7px} #strong[*|ink-container-match] {height:8px}',
     '</style><section id="host"><div id="moving"></div><div id="inner"><div id="item"></div>',
-    '<div id="strong" class="strong" ink-container-match="d0"></div></div></section><div id="other"></div>',
+    '<div id="strong" class="strong" ink-container-match="d0"></div><div id="metric"></div>',
+    '<div id="reading"><div id="needle"></div></div></div></section><div id="other"></div>',
   ].join('\n');
   return compileView('cards.html',{source});
 }
@@ -139,6 +147,9 @@ function containerTsx() {
     '#child{height:20px;width:22px;background:red; @container panel (width >= calc(5em + 1px)) {width:55px;background:blue}}',
     '#v{writing-mode:vertical-rl;container:turn / inline-size;width:75px;height:125px;position:absolute;top:0;left:130px}',
     '#vchild{width:10px;height:18px;background:orange}',
+    '#vlogical{width:8px;height:14px}',
+    '@container turn (height < 100cqi) and (height > 80cqi) and (height < 80cqb){#vlogical{width:17px}}',
+    '@container turn (height > 60cqmin) and (height < 60cqmax){#vlogical{height:20px}}',
     '@container turn (inline-size >= 125px){#vchild{width:23px}}',
     '@container turn (height >= 125px){#vchild{height:48px;background:lime}}',
     '@container turn (width > 0px){#vchild{height:36px}}',
@@ -150,7 +161,7 @@ function containerTsx() {
     ' return <main><style>{'+JSON.stringify(css)+'}</style>',
     ' <button id="flip" onClick={()=>update((step+1)%4)}>Switch</button>',
     ' {step===2 ? <div id="empty"/> : <section id="frame" style={{width:100+step}}><div id="child"/><div id="enter"/></section>}',
-    ' <div id="v"><div id="vchild"/></div></main>',
+    ' <div id="v"><div id="vchild"/><div id="vlogical"/></div></main>',
     '}',
   ].join('\n');
   return compileView('containers.tsx',{source});
@@ -163,6 +174,8 @@ test('container conditions become typed guards on each subject including pseudo-
   assert.match(rust,/css::container::guard\(0, false\)/);
   assert.match(rust,/q\.em \* 10f32/);
   assert.match(rust,/q\.rem \* 10f32/);
+  assert.match(rust,/q\.ancestor_inline \* 0\.7f32/);
+  assert.doesNotMatch(rust,/with_container_units/);
   assert.match(rust,/200f32 == q\.width/);
   assert.match(rust,/!\(q\.width < 200f32\)/);
   assert.doesNotMatch(rust,/@container|@supports/);
@@ -1225,8 +1238,13 @@ fn main() -> ink_web_render::Result<()> {
             assert_eq!(bounds(&view,"#item"),(if wide {74.} else {20.},24.),"nested queries at {width}");
             assert_eq!(bounds(&view,"#strong"),(33.,8.),"strong specificity, authored attribute");
             assert_eq!(bounds(&view,"#other"),(15.,4.),"outside query container");
+            assert_eq!(bounds(&view,"#metric"),if width==220 {(64.,9.)} else {(18.,8.)},
+                "query operand takes width from the card's parent at {width}");
+            assert_eq!(bounds(&view,"#needle"),(if wide {9.} else {14.},4.),
+                "query operand takes width from the card and height from the outer box");
             for (x,y,color) in [(20.,16.,if wide {[0,136,255]} else {[255,0,0]}),
                 (60.,16.,if wide {[255;3]} else {[255,0,0]}),
+                (20.,63.,if width==260 {[0,255,0]} else {[255,0,0]}),
                 (20.,32.,if wide {[16,176,112]} else {[170,0,0]})] {
                 let i=4*((y*scale) as usize *frame.width as usize+(x*scale) as usize);
                 assert_eq!(&frame.rgba[i..i+3],&color,"generated pseudo and nested fill at {width}, {y}");
@@ -1277,6 +1295,8 @@ fn main() -> ink_web_render::Result<()> {
             let frame=view.paint(true)?;
             let vertical=&view.inspect("#vchild")?[0];
             assert_eq!((vertical.width,vertical.height),(23.,48.),"vertical axes");
+            let logical=&view.inspect("#vlogical")?[0];
+            assert_eq!((logical.width,logical.height),(17.,20.),"vertical query operands fall back to logical viewport axes");
             let i=4*((vertical.y as usize+6)*frame.width as usize+vertical.x as usize+5);
             assert_eq!(&frame.rgba[i..i+3],&[0,255,0]);
             let child=view.inspect("#child")?;

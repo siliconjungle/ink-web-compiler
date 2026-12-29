@@ -15,6 +15,12 @@ const sizes=new Map([
 function length(c,node) {
   const unit=node.unit?.toLowerCase();
   if (unit==='em' || unit==='rem') return 'q.'+unit+' * '+float(c.number(node));
+  const relative=/^cq(w|h|i|b|min|max)$/.exec(unit);
+  if (relative) {
+    const dimension={w:'q.ancestor_width',h:'q.ancestor_height',i:'q.ancestor_inline',b:'q.ancestor_block',
+      min:'q.ancestor_width.min(q.ancestor_height)',max:'q.ancestor_width.max(q.ancestor_height)'}[relative[1]];
+    return dimension+' * '+float(c.number(node)/100);
+  }
   const viewport=/^[lsd]?v(w|h|min|max)$/.exec(unit);
   if (viewport) {
     const dimension={w:'q.viewport_width',h:'q.viewport_height',min:'q.viewport_width.min(q.viewport_height)',

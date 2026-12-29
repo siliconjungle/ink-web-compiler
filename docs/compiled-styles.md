@@ -44,6 +44,8 @@ The native host measures content boxes in CSS pixels. For each subject it takes 
 
 Stylo resolves `cqw`, `cqh`, `cqi`, `cqb`, `cqmin` and `cqmax` in ordinary property values, including calculations and typed inline styles. The two axes may come from different containers. A missing axis falls back to the corresponding small viewport dimension. The host invalidates lengths when a container changes size, type or writing mode, even when the stylesheet has no boolean breakpoint.
 
+These units also work inside a size condition. For example, `@container card (width >= 70cqw)` compares the card’s width with 70% of the width available from the card’s own nearest width container. The name `card` selects the box to test. It does not filter that box’s ancestors when resolving the length.
+
 The generated host settles affected layouts at the same frame time, including on resize, state updates and mounts. After 32 unstable passes it returns an error. Views without compiled container conditions or units skip this work. TypeScript value branches and numeric interpolations request measurement at compile time. An opaque string first supplied through the CSSOM at runtime cannot independently opt in to this pass.
 
 Standalone embedders should construct `let mut queries = css::container::Queries::new(&sheet);` for the combined author sheet and call `queries.settle(&mut doc)?` after DOM or viewport changes and on animation frames, before measuring or painting. When only an inline result has `containerUnits: true`, call `sheet.with_container_units()` before constructing the query state. The normal view compiler does this automatically.
