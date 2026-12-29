@@ -16,9 +16,11 @@ use style::selector_parser::SelectorImpl;
 use style::servo_arc::Arc;
 use style::shared_lock::SharedRwLock;
 use style::stylesheets::{
-    CssRule, CssRules, KeyframesRule, LayerBlockRule, LayerStatementRule, Origin, StyleRule,
+    CssRule, CssRules, KeyframesRule, LayerBlockRule, LayerStatementRule, Origin, ScopeRule,
+    StyleRule,
     keyframes_rule::{Keyframe, KeyframePercentage, KeyframeSelectors},
     layer_rule::LayerName,
+    scope_rule::ScopeBounds,
 };
 use style::values::KeyframesName;
 
@@ -84,6 +86,7 @@ pub struct Sheet(pub Vec<Rule>);
 pub enum Rule {
     Style(Selectors, Declarations, u32, u32),
     Layer(Option<LayerName>, Vec<Rule>, u32, u32),
+    Scope(Option<Selectors>, Option<Selectors>, Vec<Rule>, u32, u32),
     Order(Vec<LayerName>, u32, u32),
     Media(fn(&Media) -> bool, Vec<Rule>),
     Font(Box<font::Descriptors>, u32, u32),
@@ -150,6 +153,27 @@ pub fn layer(parts: &[&str]) -> LayerName {
 
 pub fn selectors(parts: Vec<Selector>) -> Selectors {
     Selectors::from_iter(parts.into_iter())
+}
+
+/// Mirror ParseRelative::ForScope, including :scope or & inside a functional
+/// selector. The implicit descendant carries no extra specificity.
+pub fn scoped_selector(mut parts: Vec<Part>) -> Selector {
+    if matches!(parts.first(), Some(Part::Combinator(_))) {
+        parts.insert(0, Part::ImplicitScope);
+    } else {
+        let selector = Selector::from_components(parts.clone());
+        if selector.has_scope_selector() || selector.has_parent_selector() {
+            return selector;
+        }
+        parts.splice(
+            0..0,
+            [
+                Part::ImplicitScope,
+                Part::Combinator(Combinator::Descendant),
+            ],
+        );
+    }
+    Selector::from_components(parts)
 }
 
 /// Used only for a forgiving list with no valid branches. Preserve the
@@ -338,6 +362,14 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule>
                     source_location: location(*line, *col),
                 }))
             }
+            Rule::Scope(start, end, children, line, col) => CssRule::Scope(Arc::new(ScopeRule {
+                bounds: ScopeBounds {
+                    start: start.clone(),
+                    end: end.clone(),
+                },
+                rules: CssRules::new(rules(children, lock, media), lock),
+                source_location: location(*line, *col),
+            })),
             Rule::Media(matches, children) => {
                 if matches(media) {
                     result.extend(rules(children, lock, media));
@@ -711,12 +743,20 @@ impl selectors::visitor::SelectorVisitor for CheckRelatives {
     }
 }
 
+fn has_relatives(list: &Selectors) -> bool {
+    list.slice()
+        .iter()
+        .any(|selector| !selector.visit(&mut CheckRelatives))
+}
+
 fn uses_relatives(rules: &[Rule]) -> bool {
     rules.iter().any(|rule| match rule {
-        Rule::Style(list, ..) => list
-            .slice()
-            .iter()
-            .any(|selector| !selector.visit(&mut CheckRelatives)),
+        Rule::Style(list, ..) => has_relatives(list),
+        Rule::Scope(start, end, children, ..) => {
+            start.as_ref().is_some_and(has_relatives)
+                || end.as_ref().is_some_and(has_relatives)
+                || uses_relatives(children)
+        }
         Rule::Media(_, children) | Rule::Layer(_, children, ..) => uses_relatives(children),
         _ => false,
     })

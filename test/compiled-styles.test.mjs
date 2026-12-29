@@ -460,6 +460,36 @@ test('typographic controls and column resets use exact longhand constructors',()
   }
 });
 
+sources.scopes = [
+  ':root { --direct:30px }',
+  '@scope (.inner) { .item {width:80px} }',
+  '@scope (#host) to (.stop) {',
+  ' height:90px;',
+  ' :scope {width:240px} & {height:120px}',
+  ' .item {width:60px}',
+  ' @media screen { > .item {height:var(--direct)} }',
+  ' @scope (.inner) { .item {height:45px} }',
+  ' width:160px; height:135px;',
+  '}',
+  'section { @scope (&.inner) { @media screen { margin-left:18px; } } }',
+  '@scope { body {margin:0} }',
+  '.item {width:20px; height:10px}',
+  '.item.strong {width:35px}',
+].join('\n');
+
+test('scope roots and boundaries retain scoped cascade and selector specificity',()=>{
+  const code=compileStyles(sources.scopes).rust;
+  assert.equal(code.match(/css::Rule::Scope\(/g).length,5);
+  assert.match(code,/css::scoped_selector\(vec!\[css::Part::Scope\]/);
+  assert.match(code,/css::scoped_selector\(vec!\[css::Part::ParentSelector\]/);
+  assert.match(code,/css::scoped_selector\(vec!\[css::Part::Combinator\(css::Combinator::Child\)/);
+  for (const css of ['@scope (.frame) to (::after) {div{color:red}}',
+    '@scope (p:before) {div{color:red}}','@scope (.frame);',
+    '@scope (.a) {p{--unsupported:20px;width:var(--unsupported)}}']) {
+    assert.throws(()=>compileStyles(css),WebDiagnostic,css);
+  }
+});
+
 sources.markers = [
   '#cycle {list-style:outside symbols(cyclic "♠" "◆" "☆") none}',
   '#latin {list-style-type:UPPER-LATIN}',
@@ -869,6 +899,32 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        let (mut d,owner,body)=base();
+        let host=add(&mut d,body,"section",&[("id","host")]);
+        let direct=add(&mut d,host,"div",&[("class","item")]);
+        let strong=add(&mut d,host,"div",&[("class","item strong")]);
+        let inner=add(&mut d,host,"section",&[("class","inner")]);
+        let nested=add(&mut d,inner,"div",&[("class","item")]);
+        let stop=add(&mut d,host,"section",&[("class","item stop")]);
+        let excluded=add(&mut d,stop,"div",&[("class","item")]);
+        let outside=add(&mut d,body,"div",&[("class","item")]);
+        css::attach(&mut d,owner,&scopes())?;
+        d.resolve_at_time_origin();
+        assert_eq!(size(&d,host),(240.,135.),"direct runs have zero specificity, :scope wins");
+        assert_eq!(d.resolved_style_value(inner,"margin-left"),"18px");
+        assert_eq!(d.resolved_style_value(body,"margin-left"),"0px");
+        assert_eq!(size(&d,direct),(60.,30.),"relative child");
+        assert_eq!(size(&d,strong),(35.,30.),"specificity beats proximity");
+        assert_eq!(size(&d,nested),(80.,45.),"nearest scope and nested root");
+        assert_eq!(size(&d,stop),(20.,10.),"lower boundary itself");
+        assert_eq!(size(&d,excluded),(20.,10.),"excluded subtree");
+        assert_eq!(size(&d,outside),(20.,10.),"outside scope");
+        d.mutate().set_attribute(stop,QualName::new(None,ns!(),"class".into()),"item");
+        d.resolve_at_frame_time();
+        assert_eq!(size(&d,stop),(60.,30.),"removed boundary");
+        assert_eq!(size(&d,excluded),(60.,10.),"reopened subtree");
+    }
     {
         use blitz_dom::node::Marker;
         let (mut d,owner,body)=base();

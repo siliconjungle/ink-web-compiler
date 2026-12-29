@@ -7,7 +7,7 @@ import {ident, lexer} from 'css-tree';
 import {fontFace} from './styles/resources.mjs';
 import {Variables, scopeList} from './styles/variables.mjs';
 import {vector, location, quote, float, id} from './styles/common.mjs';
-import {compileSelectors} from './styles/selectors.mjs';
+import {compileSelectors,scopeParent} from './styles/selectors.mjs';
 import {media, mediaRule} from './styles/media.mjs';
 import {activeRules} from './styles/supports.mjs';
 import {radialShapeGrammar} from './styles/shapes.mjs';
@@ -53,15 +53,31 @@ class Compiler extends Variables {
     return block(groups.flatMap(g => g.statements));
   }
 
-  atRule(node, parent) {
+  atRule(node, parent, scoped) {
     const type = node.name.toLowerCase();
     const args = node.prelude?.children ?? [];
     const children = node.block?.children;
     if (type === 'font-face') return fontFace(this,node,parent);
+    if (type === 'scope') {
+      this.check(children && (args.length===0 || args.length===1 && args[0].type==='Scope'),
+        node,'Expected scope boundaries and a block');
+      const {root,limit}=args[0] ?? {};
+      this.check(!parent || root && !parent.pseudo,node,'A nested scope needs an explicit element root');
+      const bound=(list,outer)=>{
+        if (!list) return 'None';
+        this.check(list.type==='SelectorList' && !list.children.some(s=>s.children?.some(n=>
+          n.type==='PseudoElementSelector' || n.type==='PseudoClassSelector' && ['before','after'].includes(ident.decode(n.name).toLowerCase()))),
+          list,'A scope boundary cannot select a pseudo-element');
+        return 'Some('+compileSelectors(this,list,outer)+')';
+      };
+      const outer = parent?.selectors ?? (scoped ? scopeParent : null);
+      return 'css::Rule::Scope('+bound(root,outer)+', '+bound(limit,scopeParent)+', '+
+        this.rules(children,null,false,true)+', '+location(node)+')';
+    }
     if (type === 'media') {
       this.check(children && args.length === 1 && args[0].type === 'MediaQueryList',node,'Expected a media query and block');
       this.count.conditions++;
-      return mediaRule([media(this, args[0])],this.rules(children,parent));
+      return mediaRule([media(this, args[0])],this.rules(children,parent,false,scoped));
     }
     if (type === 'layer') {
       if (parent) this.error(node,'@layer cannot appear inside a style rule');
@@ -74,7 +90,7 @@ class Compiler extends Variables {
         return 'css::Rule::Order(' + vector(names) + ', ' + location(node) + ')';
       }
       this.check(names.length <= 1,node,'Expected a single block layer name');
-      return 'css::Rule::Layer(' + (names.length ? 'Some('+names[0]+')' : 'None') + ', ' + this.rules(children) + ', ' + location(node) + ')';
+      return 'css::Rule::Layer(' + (names.length ? 'Some('+names[0]+')' : 'None') + ', ' + this.rules(children,null,false,scoped) + ', ' + location(node) + ')';
     }
     if (type === 'keyframes') {
       this.check(!parent && children && args.length === 1 && ['Identifier','String'].includes(args[0].type),node,'Expected a keyframes name');
@@ -95,11 +111,21 @@ class Compiler extends Variables {
     this.error(node, 'Unsupported CSS at-rule @' + type);
   }
 
-  rules(nodes, parent = null, nested = false) {
+  rules(nodes, parent = null, nested = false, scoped = false) {
     const rules = [];
     let pending = [];
     const flush = () => {
       if (!pending.length) return;
+      if (!parent && scoped) {
+        // A direct declaration run is a zero-specificity scope-root rule,
+        // interleaved with its siblings in source order.
+        const {loc}=pending[0];
+        const list={type:'SelectorList',loc,children:[{type:'Selector',loc,children:[{type:'NestingSelector',loc}]}]};
+        const root={selectors:compileSelectors(this,list,scopeParent),list,scope:list,node:pending[0],outer:scopeParent};
+        rules.push(...this.rules(pending,root,true,true));
+        pending=[];
+        return;
+      }
       this.check(parent,pending[0],'Declaration outside a rule');
       for (const group of this.declarations(pending,parent.scope)) {
         let selectors = parent.selectors;
@@ -129,13 +155,14 @@ class Compiler extends Variables {
       if (node.type === 'Comment') continue;
       if (node.type === 'Declaration') { pending.push(node); continue; }
       flush();
-      if (node.type === 'Atrule') rules.push(this.atRule(node,parent));
+      if (node.type === 'Atrule') rules.push(this.atRule(node,parent,scoped));
       else if (node.type === 'Rule') {
-        const selectors = compileSelectors(this, node.prelude,parent?.selectors);
+        const outer = parent?.selectors ?? (scoped ? scopeParent : null);
+        const selectors = compileSelectors(this,node.prelude,outer);
         this.check(!parent?.pseudo,node,'Cannot nest a selector under a pseudo-element');
         const pseudo = node.prelude.children.some(sel => sel.children.some(n => n.type === 'PseudoElementSelector' ||
           n.type === 'PseudoClassSelector' && ['before','after'].includes(n.name.toLowerCase())));
-        rules.push(...this.rules(node.block.children,{selectors,list:node.prelude,scope:scopeList(this,node.prelude,parent),node,outer:parent?.selectors,pseudo},true));
+        rules.push(...this.rules(node.block.children,{selectors,list:node.prelude,scope:scopeList(this,node.prelude,parent),node,outer,pseudo},true,scoped));
       } else this.error(node,'Unexpected stylesheet item ' + node.type);
     }
     flush();

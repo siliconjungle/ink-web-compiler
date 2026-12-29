@@ -51,6 +51,9 @@ let nesting;
 function nestedParser() {
   return nesting ??= fork(config => {
     for (const key of ['is','where']) config.pseudo[key]={parse:forgivingList};
+    // A scope block accepts declaration runs between qualified rules even
+    // when it appears at the top level of a stylesheet.
+    config.atrule.scope={parse:{...config.atrule.scope.parse,block(){return this.Block(true);}}};
     const block = config.node.Block.parse;
     config.node.Block.parse = function(style) {
       if (!style) return block.call(this,false);
@@ -93,7 +96,7 @@ export function raiseStyles(source, options = {}) {
   let nested = false, recovered=false;
   const groups = new Map();
   parser.walk(ast,function(node) {
-    if (node.type === 'Rule' && this.rule) nested = true;
+    if (node.type === 'Rule' && this.rule || node.type === 'Atrule' && node.name.toLowerCase()==='scope') nested = true;
     if (node.type === 'SelectorList' && node.children.some(child=>child.type==='Raw')) recovered=true;
     if (node.type === 'Condition' && ['media','supports'].includes(node.kind)) {
       node.children.forEach(child => {

@@ -53,6 +53,7 @@ export class Variables extends Declarations {
         this.collect(node.block.children,{...scope, selectors, root});
       } else if (node.type === 'Atrule') {
         const name = node.name.toLowerCase();
+        if (name === 'scope' && node.block) this.collect(node.block.children,{...scope,scoped:true});
         if (name === 'layer') {
           const layers = node.prelude?.children?.[0]?.children ?? [{name: '#anonymous' + node.loc.start.offset}];
           for (const layer of layers) {
@@ -71,6 +72,7 @@ export class Variables extends Declarations {
           this.collect(node.block.children, {...scope,media:[...scope.media ?? [],predicate]});
         }
       } else if (node.type === 'Declaration' && node.property.startsWith('--')) {
+        this.check(!scope.scoped,node,'Cannot resolve custom property definitions inside @scope');
         const name = ident.decode(node.property);
         const list = this.variables.get(name) ?? [];
         list.push({...scope,node,key:selectorKey(scope.selectors)});

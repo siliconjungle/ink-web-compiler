@@ -14,6 +14,7 @@ const states = variants('active any-link autofill checked default defined disabl
 const groups = new Map([['is', 'Is'], ['where', 'Where'], ['not', 'Negation']]);
 const edges = new Map(['child', 'last-child', 'of-type', 'last-of-type'].map(k => ['nth-' + k, pascal(k)]));
 const universal = variants('root empty scope');
+export const scopeParent = Symbol('scope');
 
 function qualified(ctx,raw,node) {
   // Decode after identifying a namespace delimiter so an escaped vertical
@@ -35,14 +36,15 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
     ctx.count.selectors++;
     ctx.budget(sel, sel.children.length);
     const parts = [];
-    let compound = false;
+    const scoped = parent === scopeParent && !argument;
+    let compound = scoped && sel.children[0]?.type === 'Combinator';
     if (relative) {
       parts.push('css::Part::RelativeSelectorAnchor');
       if (sel.children[0]?.type === 'Combinator') compound = true;
       else parts.push('css::Part::Combinator(css::Combinator::Descendant)');
     }
-    if (parent) ctx.budget(sel,Math.ceil(parent.length / 32) * (1 + sel.children.filter(n => n.type === 'NestingSelector').length));
-    if (parent && !argument && !hasParent(sel)) {
+    if (parent && parent !== scopeParent) ctx.budget(sel,Math.ceil(parent.length / 32) * (1 + sel.children.filter(n => n.type === 'NestingSelector').length));
+    if (parent && !scoped && !argument && !hasParent(sel)) {
       parts.push('css::Part::Is(' + parent + ')');
       compound = true;
       if (sel.children[0]?.type !== 'Combinator') {
@@ -61,7 +63,7 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
       switch (node.type) {
         case 'NestingSelector':
           ctx.check(parent, node, 'Nesting selector requires an enclosing rule');
-          parts.push('css::Part::Is(' + parent + ')');
+          parts.push(parent === scopeParent ? 'css::Part::ParentSelector' : 'css::Part::Is(' + parent + ')');
           break;
         case 'TypeSelector': {
           ctx.check(!compound, node, 'A type selector must start its compound');
@@ -99,7 +101,7 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
       compound = true;
     }
     ctx.check(compound, sel, 'Incomplete selector');
-    return 'css::Selector::from_components(' + vector(parts) + ')';
+    return (scoped ? 'css::scoped_selector(' : 'css::Selector::from_components(') + vector(parts) + ')';
   };
   const result=[];
   for (const sel of list.children) {
