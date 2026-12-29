@@ -287,6 +287,11 @@ impl Cx {
         };
         let path = format!("{parent}/{key}");
         match data {
+            Some(Data::Keyed(_) | Data::Cursor(_)) => {
+                for (i, child) in self.iter(input)?.enumerate() {
+                    self.expand(child, &path, i, svg, out, depth + 1)?
+                }
+            }
             Some(Data::Array(children)) => {
                 for (i, child) in children.into_iter().enumerate() {
                     self.expand(child, &path, i, svg, out, depth + 1)?
@@ -294,7 +299,14 @@ impl Cx {
             }
             Some(Data::Element { tag, props }) => {
                 if tag == V::Null {
-                    return self.expand(self.get(props, "children")?, &path, 0, svg, out, depth + 1);
+                    return self.expand(
+                        self.get(props, "children")?,
+                        &path,
+                        0,
+                        svg,
+                        out,
+                        depth + 1,
+                    );
                 }
                 if let Some(Data::Function { name, .. }) = self.data(tag) {
                     let defaults = self.get(tag, "defaultProps")?;

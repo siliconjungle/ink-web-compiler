@@ -446,3 +446,112 @@ test('implicit mounts preserve the body child list for type selectors and grid t
   assert.equal(el['#wide'][0].height,90);
   assert.equal(el['#rail'][0].x,640);
 });
+
+test('Map and Set compile to ordered Rust collections with live cursors across renders',native,t=>{
+  const source=`import {useState} from 'react';
+  const retained={};
+  const directory=new Map([[retained,"first"],[NaN,"n"],[-0,"zero"]]);
+  const items=directory.entries();
+  const selected=new Set(["B","A","B"]);
+  function read(){
+    const [k,v]=items.next().value??["end",""];
+    return [k===retained?"object":String(k),v].join("/");
+  }
+  export default function List(){
+    const [value,setValue]=useState(read);
+    const [count,refresh]=useState(0);
+    const mark=()=>{
+      const map=new Map(directory);
+      map.set(retained,"changed").set("x",0);
+      if(map.has(retained) && map.get(retained)==="changed" && directory.get(retained)==="first"){
+        selected.delete("B");
+        selected.add("C").add("B");
+      }
+      refresh(n=>n+1);
+      setValue(read());
+    };
+    return <section>
+      <button id="next" onClick={mark}>Next</button>
+      <output id="cursor">{value}</output>
+      <div id="items">{Array.from(selected,key=><b key={key}>{key}</b>)}</div>
+      <span id="status">{String(directory instanceof Map)}:{String(selected instanceof Set)}:{directory.size}:{directory.get(NaN)}:{directory.get(+0)}:{count}</span>
+    </section>
+  }`;
+  const view=compileView('set.jsx',{source});
+  assert.match(view.rust,/cx\.new_collection\("Map"/);
+  const {run}=isolate(t,view);
+  for (const [n,cursor] of ['object/first','NaN/n','0/zero','end/'].entries()){
+    const frame=run(Array(n).fill(click('#next')),['#cursor','#items','#status']);
+    assert.equal(text(frame,'#cursor'),cursor);
+    assert.equal(text(frame,'#items'),['BA','ACB','ACB','ACB'][n]);
+    assert.equal(text(frame,'#status'),'true:true:3:n:zero:'+n);
+  }
+});
+
+test('collection mutation, grouping and set composition obey insertion order',native,t=>{
+  const source=`export default function Grouped(){
+    const map=new Map([["a","1"],["b","2"]]);
+    const trace=[];
+    for (const [key,value] of map) {
+      trace.push(key+value);
+      if(key==="a") {map.set("b","3"); map.set("c","4");}
+    }
+    const log=[];
+    map.forEach((value,key,owner)=>{
+      log.push(key+value);
+      if(key==="a"){owner.delete("b");owner.set("d","5")}
+    });
+    const [one,,...end]=new Set("xyyxz");
+    const available=new Set(["A","B","C"]);
+    const tags=new Set(["D","C","A"]);
+    const ops=[available.union(tags),available.difference(tags),available.intersection(tags),
+      tags.intersection(available),available.symmetricDifference(tags)].map(s=>[...s].join("")).join("/");
+    const groups=Map.groupBy([1,3,4,7],n=>n%2);
+    const byName=Object.groupBy(["Cat","Cup","Hat"],item=>item[0]);
+    const last=groups.getOrInsertComputed(5, k=>[k*2]);
+    const seq=map.keys();
+    const entry=seq.next();
+    map.clear();
+    map.set("z","9");
+    const next=seq.next();
+    return <article>
+      <span id="map">{trace.join(",")}/{log.join(",")}/{entry.value}{next.value}</span>
+      <span id="set">{one}{end.join("")}/{ops}</span>
+      <span id="group">{groups.get(1).join(",")}/{byName.C.join(",")}/{last[0]}</span>
+      <span id="iter">{new Set(["A","A","X","E"])}</span>
+    </article>;
+  }`;
+  const {run}=isolate(t,compileView('groups.jsx',{source}));
+  const frame=run([],['#map','#set','#group','#iter']);
+  assert.equal(text(frame,'#map'),'a1,b3,c4/a1,c4,d5/az');
+  assert.equal(text(frame,'#set'),'xz/ABCD/B/AC/CA/BD');
+  assert.equal(text(frame,'#group'),'1,3,7/Cat,Cup/10');
+  assert.equal(text(frame,'#iter'),'AXE');
+});
+
+test('collection callbacks retain thrown values and invalidate exhausted iterators',native,t=>{
+  const source=`export default function View(){
+    let trace="";
+    const reason={reason:"test"};
+    const set=new Set(["a","b"]);
+    const it=set.values();
+    const [first]=it;
+    set.delete("b");
+    if(it.next().done)trace+="1";
+    set.add("c");
+    if(it.next().done)trace+="2";
+    const log=[];
+    set.forEach((k,v,s)=>{
+      if(k==="a"){s.delete("a");s.add("d")}
+      log.push(k+v);
+    });
+    try {new Map([null]);}catch(e){if(e instanceof TypeError) trace+="3"}
+    try {new Set(42);}catch(e){if(e instanceof TypeError) trace+="4"}
+    try {new Map().getOrInsertComputed(5,()=>{throw reason})}catch(e){if(e===reason) trace+="5"}
+    const seq=[1,2];
+    for(const [i,value] of seq.entries()){if(i===0)seq.push(3);trace+=String(value);}
+    return <output>{first}/{log.join(",")}/{trace}</output>
+  }`;
+  const {run}=isolate(t,compileView('edge.jsx',{source}));
+  assert.equal(text(run([],['output']),'output'),'a/aa,cc,dd/12345123');
+});

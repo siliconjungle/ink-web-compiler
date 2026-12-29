@@ -9,9 +9,11 @@ impl Cx {
             Json::Bool(flag) => V::Bool(*flag),
             Json::Number(x) => V::Num(x.as_f64().ok_or("Invalid JSON number")?),
             Json::String(s) => self.string(s),
-            Json::Array(a) => {
-                self.array(a.iter().map(|v| self.json_value(v)).collect::<Result<_>>()?)
-            }
+            Json::Array(a) => self.array(
+                a.iter()
+                    .map(|v| self.json_value(v))
+                    .collect::<Result<_>>()?,
+            ),
             Json::Object(o) => {
                 let obj = self.object(&[]);
                 for (k, v) in o {
@@ -98,6 +100,7 @@ impl Cx {
                 |cx, env, _, args| {
                     let a = arg(args, 0);
                     match env[0] {
+                        V::Lit("Map" | "Set") => Err("Collection constructor needs new".into()),
                         V::Lit("Array") => {
                             if let [V::Num(n)] = args {
                                 if n.fract() != 0. || !(0.0..=16_000_000.0).contains(n) {
@@ -245,6 +248,7 @@ impl Cx {
                     _ => return Err(format!("Unsupported Math.{key}").into()),
                 })
             }
+            ("Map" | "Object", "groupBy") => self.group_by(namespace == "Map", a, b)?,
             ("Array", "isArray") => V::Bool(matches!(self.data(a), Some(Data::Array(_)))),
             ("Array", "of") => self.array(args.to_vec()),
             ("Array", "from") => {

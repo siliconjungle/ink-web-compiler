@@ -130,6 +130,12 @@ apply at build time.
   hooks. The native tests cover class constructors, fields, bound handlers,
   lifecycle updates, effects and timer cleanup, live module bindings,
   exceptions and cancellation.
+- Rust implements ordered `Map` and `Set` storage and live iterators.
+  For example, a compiled `for…of` or `forEach` sees insertions made before
+  its cursor is exhausted. The host uses [SameValueZero for keys](https://tc39.es/ecma262/multipage/keyed-collections.html).
+  Collection constructors accept the implemented native iterables. Set
+  operations accept native sets and maps. Custom iterable and set-like
+  protocols are outside this implementation.
 - The built-in component APIs implement a subset of React behavior. There
   is no full React reconciler, concurrent scheduler or browser event loop.
   Application-specific hooks and local components must use supported

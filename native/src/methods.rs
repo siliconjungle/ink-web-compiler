@@ -19,7 +19,7 @@ impl Cx {
         }
         if let Some(Data::Function { env, name, .. }) = self.data(receiver)
             && env.first() == Some(&V::Lit(name))
-            && matches!(name, "Array" | "String" | "Number" | "Object")
+            && matches!(name, "Array" | "String" | "Number" | "Object" | "Map")
         {
             return self.static_method(name, key, args);
         }
@@ -33,6 +33,9 @@ impl Cx {
         let end = |v: V, l| if v.missing() { l } else { pos(v, l) };
         let unknown = || format!("{} has no compiled method '{key}'", self.ty(receiver));
         if let Some(Data::Array(mut values)) = self.data(receiver) {
+            if matches!(key, "entries" | "values" | "keys") {
+                return self.cursor(receiver, key);
+            }
             let size = values.len();
             let mut transformed = Vec::new();
             let mut result = V::Undefined;

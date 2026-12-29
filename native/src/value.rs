@@ -53,6 +53,8 @@ pub(crate) enum Data {
     Object(IndexMap<String, V>),
     Namespace(IndexMap<String, V>),
     Array(Vec<V>),
+    Keyed(std::rc::Rc<RefCell<crate::collections::Collection>>),
+    Cursor(std::rc::Rc<RefCell<crate::collections::Cursor>>),
     Function {
         name: &'static str,
         code: Code,
@@ -88,7 +90,7 @@ pub struct Cx {
 }
 
 impl Cx {
-    fn alloc(&self, data: Data) -> V {
+    pub(crate) fn alloc(&self, data: Data) -> V {
         self.allocated.set(true);
         let mut heap = self.heap.borrow_mut();
         if let Some(i) = heap.free.pop() {
@@ -115,6 +117,8 @@ impl Cx {
                 Data::Text(_) | Data::Style(_) | Data::MixedStyle(..) => (),
                 Data::Object(o) | Data::Namespace(o) => roots.extend(o.values().copied()),
                 Data::Array(a) => roots.extend_from_slice(a),
+                Data::Keyed(records) => records.borrow().roots(&mut roots),
+                Data::Cursor(cursor) => roots.push(cursor.borrow().source),
                 Data::Function { env, fields, .. } => {
                     roots.extend_from_slice(env);
                     roots.extend(fields.values().copied());
@@ -268,6 +272,12 @@ impl Cx {
                     t
                 }
                 Some(Data::Function { name, .. }) => format!("[function {name}]"),
+                Some(Data::Keyed(set)) => if set.borrow().map {
+                    "[object Map]"
+                } else {
+                    "[object Set]"
+                }
+                .to_owned(),
                 _ => "[object Object]".into(),
             },
         }
@@ -347,9 +357,26 @@ impl Cx {
             _ => Vec::new(),
         }
     }
+    pub(crate) fn array_item(&self, v: V, i: usize) -> Option<V> {
+        let V::Id(id) = v else { return None };
+        let heap = self.heap.borrow();
+        let Some(Data::Array(a)) = &heap.items[id] else {
+            return None;
+        };
+        a.get(i).copied()
+    }
+    pub(crate) fn push_item(&self, v: V, value: V) {
+        let V::Id(id) = v else { unreachable!() };
+        let mut heap = self.heap.borrow_mut();
+        let Some(Data::Array(a)) = &mut heap.items[id] else {
+            unreachable!()
+        };
+        a.push(value);
+    }
     pub fn values(&self, v: V) -> Result<Vec<V>> {
         match self.data(v) {
             Some(Data::Array(a)) => Ok(a),
+            Some(Data::Keyed(_) | Data::Cursor(_)) => Ok(self.iter(v)?.collect()),
             _ if self.is_string(v) => Ok(self
                 .text(v)
                 .chars()
@@ -371,6 +398,12 @@ impl Cx {
             return Err(format!("Cannot read '{key}' on {}", self.text(receiver)).into());
         }
         if let V::Id(id) = receiver {
+            if matches!(
+                &self.heap.borrow().items[id],
+                Some(Data::Keyed(_) | Data::Cursor(_))
+            ) {
+                return Ok(self.collection_get(receiver, key));
+            }
             match &self.heap.borrow().items[id] {
                 Some(Data::Error { name, message }) => {
                     return Ok(match key {
@@ -525,6 +558,7 @@ impl Cx {
             _ if name == "Object" => true,
             Some(Data::Error { name: kind, .. }) => name == "Error" || name == kind,
             Some(Data::Array(_)) => name == "Array",
+            Some(Data::Keyed(set)) => name == if set.borrow().map { "Map" } else { "Set" },
             _ => self.get(v, "constructor")? == ctor,
         };
         Ok(V::Bool(yes))

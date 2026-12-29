@@ -5,6 +5,7 @@ mod alarm;
 mod app;
 mod builtins;
 mod classes;
+mod collections;
 mod events;
 mod hooks;
 mod methods;

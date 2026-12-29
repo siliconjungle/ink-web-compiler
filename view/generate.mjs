@@ -6,7 +6,7 @@ import {decodeHTMLStrict} from 'entities';
 
 const K = ts.SyntaxKind;
 const globals = new Set([
-  'Math','Object','Array','String','Number','Boolean','JSON','Error','TypeError','RangeError',
+  'Math','Object','Array','Map','Set','String','Number','Boolean','JSON','Error','TypeError','RangeError',
   'parseInt','parseFloat','isNaN','isFinite','console','Date','performance','window',
   'setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','queueMicrotask',
 ]);
@@ -119,15 +119,17 @@ export class Generator {
     const temp=this.uid('destructure');
     let code=`let ${temp}=${value};\n`;
     const object=ts.isObjectBindingPattern(node);
+    const iterator=object?null:this.uid('iterator');
+    if (iterator) code+=`let mut ${iterator}=cx.iter(${temp})?;\n`;
     const used=[];
     for (const [i,el] of node.elements.entries()) {
-      if (ts.isOmittedExpression(el)) continue;
+      if (ts.isOmittedExpression(el)) {code+=`let _=${iterator}.next();\n`; continue;}
       const name=object?this.property(el.propertyName??el.name,scope):quote(String(i));
       let rhs;
       if (el.dotDotDotToken) {
-        rhs=object?`cx.spread(cx.object(&[]),${temp},&[${used}])?`:`cx.array(cx.values(${temp})?.into_iter().skip(${i}).collect())`;
+        rhs=object?`cx.spread(cx.object(&[]),${temp},&[${used}])?`:`cx.array(${iterator}.by_ref().collect())`;
       } else {
-        rhs=`cx.get(${temp},${name})?`;
+        rhs=object?`cx.get(${temp},${name})?`:`${iterator}.next().unwrap_or_default()`;
         used.push(name);
       }
       if (el.initializer) rhs=`{let field=${rhs};if field.missing(){${this.expr(el.initializer,scope)}}else{field}}`;
@@ -466,6 +468,8 @@ export class Generator {
         this.graph.containerId=id;
         return `cx.container(${quote(id)})?`;
       }
+      if (ts.isNewExpression(node) && ts.isIdentifier(callee) && ['Map','Set'].includes(callee.text) && !scope.resolve(callee.text))
+        return `cx.new_collection(${quote(callee.text)},&${this.list(node.arguments??[],scope)})?`;
       if (ts.isNewExpression(node) && (!ts.isIdentifier(callee) || !['Error','TypeError','RangeError','Array','Object'].includes(callee.text)))
         this.fail(node,'This constructor does not have a native implementation');
       const args=this.list(node.arguments??[],scope);
@@ -575,7 +579,7 @@ export class Generator {
       const decl=n.initializer;
       if (n.awaitModifier || !ts.isVariableDeclarationList(decl)) this.fail(n);
       const init=this.declarations(decl,inner);
-      const source=ts.isForOfStatement(n)?`cx.values(${expr(n.expression)})?`:`cx.entries(${expr(n.expression)}).into_iter().map(|(k,_)|cx.string(k))`;
+      const source=ts.isForOfStatement(n)?`cx.iter(${expr(n.expression)})?`:`cx.entries(${expr(n.expression)}).into_iter().map(|(k,_)|cx.string(k))`;
       return `'${inner.control.id}: for ${iter} in ${source}{cx.tick()?;${init}${this.bind(decl.declarations[0].name,iter,inner)}${this.branch(n.statement,inner)}}\n`;
     }
     if (ts.isForStatement(n) || ts.isWhileStatement(n) || ts.isDoStatement(n)) {
