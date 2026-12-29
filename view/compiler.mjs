@@ -11,6 +11,7 @@ import {compileDynamic} from './styles/dynamic.mjs';
 import {Generator, quote} from './generate.mjs';
 import {compileStyles,compileInline,raiseStyles as raiseCSS} from './styles.mjs';
 import {expandStyles} from './styles/imports.mjs';
+import {rewriteImages} from './styles/image-set.mjs';
 
 const hash = input => createHash('sha256').update(input).digest('hex');
 const dialects = {'.js':'javascript','.mjs':'javascript','.jsx':'jsx','.tsx':'tsx','.ts':'typescript','.mts':'typescript','.html':'html','.htm':'html','.css':'css'};
@@ -63,9 +64,9 @@ class Graph {
     return `data:${type};base64,${bytes.toString('base64')}`;
   }
   inlineCSS(text,file) {
-    if (/url\s*\(/i.test(text)) {
+    if (/(?:url|image-set)\s*\(/i.test(text)) {
       const declarations=css.parse(text,{context:'declarationList'});
-      css.walk(declarations,n=>{if (n.type==='Url') n.value=this.resource(n.value,file);});
+      rewriteImages(declarations,ref=>this.resource(ref,file));
       text=css.generate(declarations);
     }
     const result=compileInline(text,{filename:file});

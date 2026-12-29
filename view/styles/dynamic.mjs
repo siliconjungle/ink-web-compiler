@@ -6,6 +6,7 @@ import {WebDiagnostic} from '@ink/web-ir';
 import {parse, generate, ident, walk} from 'css-tree';
 import {declarations} from '../styles.mjs';
 import {quote} from './common.mjs';
+import {rewriteImages} from './image-set.mjs';
 import {aliases, longhands, shorthands} from './properties.mjs';
 
 const K = ts.SyntaxKind, F = ts.TypeFlags;
@@ -113,11 +114,12 @@ function leaf(field,chunks,node,options) {
         const variable = entry.children.first;
         if (variable?.type === 'Identifier') references.add(ident.decode(variable.name));
       }
-      if (entry.type === 'Url' && options.resource && !entry.value.startsWith('data:')) {
-        if (slots.length) throw unsupported;
-        entry.value = options.resource(entry.value);
-        changed = true;
-      }
+    });
+    if (options.resource) rewriteImages(ast,ref=>{
+      if (ref.startsWith('data:')) return ref;
+      if (slots.length) throw unsupported;
+      changed=true;
+      return options.resource(ref);
     });
     if (slots.some(slot=>!numericTokens.has(slot.offset))) throw unsupported;
     if (changed) text = generate(ast);

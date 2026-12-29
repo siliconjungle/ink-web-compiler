@@ -2,6 +2,7 @@
 // omitted entries with their initial values before handing them to Stylo.
 import {boxed,float,id,isFunc,keyword,listValue,pascal,positive,split,variants,vector} from './common.mjs';
 import {imageUrl} from './resources.mjs';
+import {imageSet,isImageSet} from './image-set.mjs';
 import {interpolation} from './colors.mjs';
 import {isMath} from './math.mjs';
 
@@ -102,6 +103,7 @@ function radialOrConic(c,layers,conic) {
 }
 
 export function image(c,node) {
+  if (isImageSet(node)) return imageSet(c,node,image);
   if (node.type === 'Url') return imageUrl(c,node);
   if (id(node) === 'none') return 'css::v::Image::None';
   if (!gradient(node)) c.error(node,'Unrecognized background image');
@@ -201,7 +203,7 @@ export function paintLayers(c,nodes,put,prefix) {
     const parts = {};
     for (let i=0;i<group.length;i++) {
       const n = group[i], name = id(n);
-      if (n.type === 'Url' || gradient(n) || name === 'none') parts.image = [n];
+      if (n.type === 'Url' || gradient(n) || isImageSet(n) || name === 'none') parts.image = [n];
       else if (repetitions.has(name) || name === 'repeat-x' || name === 'repeat-y') repeat.push(n);
       else if (!mask && attachments.has(name)) parts.attachment = [n];
       else if (mask && modes.has(name)) parts.mode=[n];

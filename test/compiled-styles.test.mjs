@@ -512,7 +512,50 @@ test('typographic controls and column resets use exact longhand constructors',()
   }
 });
 
-sources.responsive_images = 'html,body{margin:0} #image {width:20px;height:20px}';
+function imageProgram(folder) {
+  const dir=join(folder,'art');
+  mkdirSync(dir);
+  writeFileSync(join(dir,'swatch.png'),Buffer.from(swatch,'base64'));
+  writeFileSync(join(dir,'style.css'),[
+    'html,body {margin:0; background:white} div{width:20px;height:20px}',
+    '#art {background:image-set("unavailable.avif" type("image/avif") 1x,',
+    ' linear-gradient(blue,blue) 3x, linear-gradient(red,red),',
+    ' url(./swatch.png) type("image/png") 192dpi, "duplicate.png" 2x) center / cover no-repeat}',
+    '#mask {background:red; mask-image:image-set(linear-gradient(to right,black 50%,transparent 50%) 1x,',
+    ' linear-gradient(to right,transparent 50%,black 50%) 2x)}',
+    '#bad {background:red; mask:image-set("missing.png" type("image/invented") 1x)}',
+  ].join('\n'));
+  const entry=join(folder,'images.html');
+  writeFileSync(entry,[
+    '<link rel="stylesheet" href="./art/style.css">',
+    '<div id="art"></div>',
+    '<div style=\'background:-webkit-image-set("art/swatch.png" 1x,linear-gradient(lime,lime) 2dppx) center/cover no-repeat\'></div>',
+    '<div id="mask"></div><div id="bad"></div>',
+  ].join('\n'));
+  return compileView(entry);
+}
+
+test('image-set filters candidates before reads and preserves sorted typed options',t=>{
+  const folder=mkdtempSync(join(tmpdir(),'ink-density-'));
+  t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  const {rust,metadata}=imageProgram(folder);
+  assert.deepEqual(metadata.inputs.map(n=>n.file).sort(),['art/style.css','art/swatch.png','images.html']);
+  assert.equal(rust.match(/css::image_set\(/g).length,3);
+  assert.equal(rust.match(/data:image\/png;base64,/g).length,2);
+  assert.ok(rust.indexOf('named_color("red")')<rust.indexOf('named_color("blue")'));
+  assert.doesNotMatch(rust,/image-set\(|missing\.png|duplicate\.png|unavailable\.avif/);
+  const dynamic=dynamicProgram('{backgroundImage:hot ? \'image-set("a.png", "b.png" 2x)\' : "none",opacity:ratio}',
+    undefined,{resource:ref=>{
+      assert.ok(['a.png','b.png'].includes(ref));
+      return 'data:image/png;base64,'+swatch;
+    }});
+  assert.match(dynamic.rust,/css::image_set\(/);
+  assert.match(compileInline('background:image-set(linear-gradient(red,blue) 96dpi)').rust,/1f32, None/);
+  for (const value of ['"file.png" 1x','"file.png" -2x','image-set(url(x.png) 1x) 2x',
+    'linear-gradient(red,blue) 2px','linear-gradient(red,blue) 1x 2x','url(https://example.com/a.png) 1x']) {
+    assert.throws(()=>compileInline('background:image-set('+value+')'),WebDiagnostic,value);
+  }
+});
 
 sources.scopes = [
   ':root { --direct:30px }',
@@ -905,13 +948,14 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
-    code.push('mod dynamic_view; mod imported_view;');
+    code.push('mod dynamic_view; mod imported_view; mod image_view;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
     writeFileSync(join(tmp,'src/main.rs'),probe + '\n' + code.join('\n'));
     writeFileSync(join(tmp,'src/dynamic_view.rs'),liveProgram().rust);
     writeFileSync(join(tmp,'src/imported_view.rs'),importedProgram(tmp).rust);
+    writeFileSync(join(tmp,'src/image_view.rs'),imageProgram(tmp).rust);
     const out = execFileSync('cargo',['run','--quiet','--locked','--jobs','1'],{
       cwd:tmp, timeout:700_000, encoding:'utf8', maxBuffer:8_000_000,
       env:{...process.env,CARGO_TARGET_DIR:resolve(process.env.CARGO_TARGET_DIR ?? join(native,'target'))},
@@ -955,24 +999,21 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 
 fn main() -> ink_web_render::Result<()> {
     {
-        use ink_web_render::{Program,Screen,StyleBook,V,View};
-        let program=Program {
-            title:"Densities",
-            start:|cx| Ok(cx.component(V::Lit("div"),cx.object(&[("id",V::Lit("image")),("style",cx.inline_style(0))]))),
-            styles:|| {
-                let gradient=|name| css::linear(css::Direction::Angle(css::v::Angle::from_degrees(180.)),
-                    vec![css::Stop::SimpleColorStop(css::named_color(name));2],false);
-                let image=css::image_set(vec![(gradient("red"),1.,None),(gradient("blue"),2.,None)]);
-                let property=css::P::BackgroundImage(css::lh::background_image::SpecifiedValue(vec![image].into()));
-                Ok(StyleBook {sheet:responsive_images(),inline:vec![vec![(property,false)]]})
-            },
-        };
-        let screen=Screen {width:20,height:20,scale:1.,dark:false};
-        let mut view=View::new(program,screen)?;
-        for (scale,rgb) in [(1.,[255,0,0]),(1.5,[0,0,255]),(3.,[0,0,255]),(1.,[255,0,0])] {
+        use ink_web_render::{Screen,View};
+        let screen=Screen {width:20,height:80,scale:1.,dark:false};
+        let mut view=View::new(image_view::program(),screen)?;
+        let raster=[25u8,90,176];
+        for (scale,art,inline) in [(1.,[255,0,0],raster),(1.5,raster,[0,255,0]),
+             (2.,raster,[0,255,0]),(4.,[0,0,255],[0,255,0]),(1.,[255,0,0],raster)] {
             view.resize(Screen {scale,..screen})?;
             let output=view.paint(true)?;
-            assert_eq!(&output.rgba[4*55..4*55+3],&rgb,"inline image-set at {scale}");
+            let white=[255u8;3];
+            let red=[255u8,0,0];
+            let (left,right)=if scale>1. {(white,red)} else {(red,white)};
+            for (x,y,rgb) in [(10.,10.,art),(10.,30.,inline),(5.,50.,left),(15.,50.,right),(10.,70.,white)] {
+                let offset=4*((y*scale) as usize*output.width as usize+(x*scale) as usize);
+                assert_eq!(&output.rgba[offset..offset+3],&rgb,"image-set at {scale}, ({x},{y})");
+            }
         }
     }
     {

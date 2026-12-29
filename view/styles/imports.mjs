@@ -5,6 +5,7 @@ import * as css from 'css-tree';
 import {WebDiagnostic} from '@ink/web-ir';
 import {raiseStyles,acceptsImport} from '../styles.mjs';
 import {id,isFunc} from './common.mjs';
+import {rewriteImages} from './image-set.mjs';
 
 function error(file,node,message) {
   const {line=1,column=1,offset:start=0}=node?.loc?.start ?? {};
@@ -96,13 +97,13 @@ export function expandStyles(source,options) {
         if (n.type==='Atrule' && n.name.toLowerCase()==='import') {
           error(file,n,'@import must be at the top level of a stylesheet');
         }
-        if (n.type==='Url') n.value=resource(n.value,file);
         if (isModule && (n.type==='ClassSelector'||n.type==='IdSelector')) {
           const key=n.name;
           n.name=namespace+key;
           if (root) classes.set(key,n.name);
         }
       });
+      rewriteImages(node,ref=>resource(ref,file));
       output.push(css.generate(node));
     }
     active.delete(file);

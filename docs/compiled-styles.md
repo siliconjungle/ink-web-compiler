@@ -28,6 +28,12 @@ The view graph expands local `@import` statements in source order before lowerin
 
 Repeated imports contribute at each cascade position. Cycles skip the edge back to the currently expanding sheet. Expansion is bounded to 64 files on one path and 4096 import edges per entry. Remote URLs and misplaced imports fail with a diagnostic. The standalone `compileStyles()` API requires an already expanded sheet and performs no file I/O.
 
+## Responsive background and mask images
+
+`image-set()` and `-webkit-image-set()` accept local string paths, URLs and gradients. Densities accept `x`, `dppx`, `dpi` and `dpcm`, with 1x as the default. The graph drops unsupported `type()` hints and later duplicate densities before reading files. Enabled MIME types are PNG, JPEG, GIF, WebP and SVG. An empty candidate set produces a transparent image.
+
+The compiler emits typed image options. At attachment the host chooses the lowest density at least as high as the screen scale, or the highest available. This happens before loading and painting because the pinned Blitz painter skips unresolved image sets. Inline choices also refresh on scale changes. Use an explicit background or mask size for high-density raster assets. With `auto`, Blitz uses the raster’s pixel dimensions as CSS dimensions.
+
 ## Reactive JSX styles
 
 The JSX emitter uses `compileDynamic` in `view/styles/dynamic.mjs` for supported object literals. For example, the following style turns the number `width`, the interpolation `x` and the color choice into typed declarations.
@@ -97,6 +103,7 @@ The following checks exercise specific parts of the W3C specifications. They do 
 | [CSS Cascade 5](https://www.w3.org/TR/css-cascade-5/) | Resize an HTML example with nested and repeated local imports, named layers, feature tests and link and style media attributes. Compare named and nested layers, reverse priority for important custom properties and roll back a layer with `revert-layer`. |
 | [CSS Transforms 2](https://www.w3.org/TR/css-transforms-2/) | Sample pixels on either side of the expected boundaries after individual translation, rotation, scaling and a transform list. Include degree and turn angles, percentages and trigonometric expressions. |
 | [CSS Easing 2](https://www.w3.org/TR/css-easing-2/), [CSS Transitions 2](https://www.w3.org/TR/css-transitions-2/) and [CSS Animations 1](https://www.w3.org/TR/css-animations-1/) | Inspect seven frames of stepped and piecewise linear transitions with a negative delay, mixed-unit duration and omitted inputs, plus five frames with simultaneous keyframes. |
+| [CSS Images 4 candidate selection](https://www.w3.org/TR/css-images-4/#image-set-notation) | Verify a generated HTML page at 1×, 1.5×, 2×, 4× and back at 1×. Sample a local PNG, gradients, inline and stylesheet choices, a switching alpha mask and a mask without a supported source. |
 | [CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/) and [CSS Images 4](https://www.w3.org/TR/css-images-4/) | Verify separate inset and outer shadow colors, an unobscured interior and both sides of a hard gradient stop. |
 | [CSS Color 4](https://www.w3.org/TR/css-color-4/) and [CSS Color 5](https://www.w3.org/TR/css-color-5/) | Sample the light and dark output of ten colors. Cover calculated and wrapped hues, a missing RGB channel, inherited color, percentage normalization, transparent zero-total mixes and the alpha reduction for partial mixes. |
 | [CSS Masking 1](https://www.w3.org/TR/css-masking-1/), [CSS Shapes 1](https://www.w3.org/TR/css-shapes-1/) and [SVG paths](https://www.w3.org/TR/SVG2/paths.html) | Sample pixels inside and outside eight clipping shapes, including rounded corners, a content-box clip and an SVG path with two subpaths. Reject malformed coordinates, arc flags and separators. |
