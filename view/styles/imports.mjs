@@ -3,9 +3,8 @@
 // under different layers or media queries. Only a cycle on this path is cut.
 import * as css from 'css-tree';
 import {WebDiagnostic} from '@ink/web-ir';
-import {raiseStyles,acceptsImport} from '../styles.mjs';
+import {raiseStyles,acceptsConditions} from '../styles.mjs';
 import {id,isFunc} from './common.mjs';
-import {rewriteImages} from './image-set.mjs';
 
 function error(file,node,message) {
   const {line=1,column=1,offset:start=0}=node?.loc?.start ?? {};
@@ -43,16 +42,18 @@ function importGate(unit,node) {
   }
   if (parts[0]?.type==='MediaQueryList') query=parts.shift();
   if (parts.length) bad('Invalid @import condition order');
-  if (!acceptsImport(unit,condition,query)) return;
-  return {ref:source.value,layer,query:query && css.generate(css.fromPlainObject(structuredClone(query)))};
+  if (!acceptsConditions(unit,condition,query)) return;
+  return {ref:source.value,layer,query};
 }
 
-function mediaBlock(query,body) {
-  return query ? '@media '+query+'{\n'+body+'\n}' : body;
+function wrapper(name,condition,children,loc) {
+  return {type:'Atrule',name,loc,
+    prelude:condition ? {type:'AtrulePrelude',children:[condition],loc} : null,
+    block:{type:'Block',children,loc}};
 }
 
 export function expandStyles(source,options) {
-  const {filename,resolve,read,resource,record,prefix,modular=false,media}=options;
+  const {filename,resolve,read,record,prefix,modular=false,media}=options;
   const classes=new Map(), cache=new Map(), active=new Set();
   let remaining=4096;
   function expand(text,unit,isModule,root=false) {
@@ -73,7 +74,7 @@ export function expandStyles(source,options) {
         const gate=importGate(unit,child);
         if (!gate) continue;
         const next=resolve(gate.ref,file);
-        let body='';
+        let body=[];
         if (!active.has(next)) {
           // Bound both deep chains and the exponential fanout of a repeated
           // import graph before it can exhaust the stylesheet compiler.
@@ -87,8 +88,13 @@ export function expandStyles(source,options) {
           const item=cache.get(next);
           body=expand(item.text,item.unit,/\.module\.css$/i.test(next));
         }
-        if (gate.layer!==undefined) body='@layer '+gate.layer+'{\n'+body+'\n}';
-        output.push(mediaBlock(gate.query,body));
+        if (gate.layer!==undefined) {
+          const layer=gate.layer && {type:'LayerList',loc:child.loc,
+            children:[{type:'Layer',name:gate.layer,loc:child.loc}]};
+          body=[wrapper('layer',layer,body,child.loc)];
+        }
+        if (gate.query) body=[wrapper('media',gate.query,body,child.loc)];
+        for (const rule of body) output.push(rule);
         continue;
       }
       if (name!=='layer' || child.block) importsAllowed=false;
@@ -103,19 +109,20 @@ export function expandStyles(source,options) {
           if (root) classes.set(key,n.name);
         }
       });
-      rewriteImages(node,ref=>resource(ref,file));
-      output.push(css.generate(node));
+      output.push(css.toPlainObject(node));
     }
     active.delete(file);
-    return output.join('\n');
+    return output;
   }
   let query;
   if (media?.trim()) {
     try {
-      query=css.generate(css.parse(media,{context:'mediaQueryList'}));
+      query=css.toPlainObject(css.parse(media,{context:'mediaQueryList',positions:true,filename}));
     } catch {
       error(filename,null,'Invalid stylesheet media attribute');
     }
   }
-  return {text:mediaBlock(query,expand(source,parse(source,filename),modular,true)),classes};
+  const unit=parse(source,filename);
+  const children=expand(source,unit,modular,true);
+  return {children:query ? [wrapper('media',query,children,query.loc)] : children,classes};
 }

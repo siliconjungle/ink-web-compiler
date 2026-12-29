@@ -46,6 +46,8 @@ function declaration(probe,node) {
   if (prop === 'transform-style' && id(tokens[0]) === 'preserve-3d') return false;
   if (prop === 'transform' && has(tokens,n=>n.type==='Function' &&
       /^(?:perspective|matrix3d|rotate[xy]|rotate3d|translatez|translate3d|scalez|scale3d)$/i.test(n.name))) return false;
+  // A URL used only in a syntax query does not load or embed its resource.
+  probe.featureTest=true;
   probe.declarations([node]);
   return true;
 }

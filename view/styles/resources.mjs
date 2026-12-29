@@ -15,7 +15,10 @@ const widths = variants('normal condensed ultra-condensed extra-condensed semi-c
 
 function resource(c,node,font) {
   c.check(node?.type === 'Url',node,'Expected a bundled URL');
-  const value = node.value;
+  // Variable substitutions retain their own definition locations for
+  // diagnostics. Resolve URL tokens relative to the consuming declaration.
+  const base=c.current?.loc?.source ?? node.loc?.source ?? c.unit.filename;
+  const value = c.resource ? c.resource(node.value,base) : node.value;
   if (!/^data:/i.test(value)) c.error(node,'Expected a bundled data URI','css-native-resource');
   const comma = value.indexOf(',');
   c.check(comma > 5 && comma + 1 < value.length,node,'Incomplete data URI');
@@ -34,7 +37,8 @@ function resource(c,node,font) {
 }
 
 export function imageUrl(c,node) {
-  return 'css::v::Image::Url(css::data_uri(' + resource(c,node,false).uri + '))';
+  const uri=c.featureTest ? quote(node.value) : resource(c,node,false).uri;
+  return 'css::v::Image::Url(css::data_uri(' + uri + '))';
 }
 
 function familyName(c,nodes) {
@@ -119,6 +123,7 @@ export function fontFace(c,node,parent) {
   const result = new Map();
   for (const part of node.block.children) {
     if (part.type === 'Comment') continue;
+    c.current=part;
     c.check(part.type === 'Declaration' && !part.important && part.value.type === 'Value',part,'Invalid font descriptor');
     const key = ident.decode(part.property).toLowerCase();
     const name = key === 'font-width' ? 'font-stretch' : key;

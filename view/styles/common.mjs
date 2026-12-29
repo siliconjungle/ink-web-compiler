@@ -45,7 +45,8 @@ export class StyleContext {
 
   error(node, message, code = 'css-native-unsupported') {
     const {offset: start = 0, line = 1, column = 1} = (node?.loc ?? this.current?.loc)?.start ?? {};
-    throw new WebDiagnostic(code, message, {filename: this.unit.filename, start, line, column});
+    const filename=node?.loc?.source ?? this.current?.loc?.source ?? this.unit.filename;
+    throw new WebDiagnostic(code, message, {filename, start, line, column});
   }
 
   check(condition, node, message) {

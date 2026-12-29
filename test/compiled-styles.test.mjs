@@ -518,9 +518,10 @@ function imageProgram(folder) {
   writeFileSync(join(dir,'swatch.png'),Buffer.from(swatch,'base64'));
   writeFileSync(join(dir,'style.css'),[
     'html,body {margin:0; background:white} div{width:20px;height:20px}',
-    '#art {background:image-set("unavailable.avif" type("image/avif") 1x,',
+    ':root {--source:image-set("unavailable.avif" type("image/avif") 1x,',
     ' linear-gradient(blue,blue) 3x, linear-gradient(red,red),',
-    ' url(./swatch.png) type("image/png") 192dpi, "duplicate.png" 2x) center / cover no-repeat}',
+    ' url(./swatch.png) type("image/png") 192dpi, "duplicate.png" 2x)}',
+    '@supports (background-image:url("./probe-only.png")) {#art {background:var(--source) center/cover no-repeat}}',
     '#mask {background:red; mask-image:image-set(linear-gradient(to right,black 50%,transparent 50%) 1x,',
     ' linear-gradient(to right,transparent 50%,black 50%) 2x)}',
     '#bad {background:red; mask:image-set("missing.png" type("image/invented") 1x)}',
@@ -555,6 +556,33 @@ test('image-set filters candidates before reads and preserves sorted typed optio
     'linear-gradient(red,blue) 2px','linear-gradient(red,blue) 1x 2x','url(https://example.com/a.png) 1x']) {
     assert.throws(()=>compileInline('background:image-set('+value+')'),WebDiagnostic,value);
   }
+});
+
+test('custom-property resources resolve at use sites and inactive branches perform no reads',t=>{
+  const folder=mkdtempSync(join(tmpdir(),'ink-css-resource-'));
+  t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  const dir=join(folder,'theme');
+  mkdirSync(dir);
+  const tokens=join(dir,'tokens.css');
+  writeFileSync(join(dir,'local.png'),Buffer.from(swatch,'base64'));
+  writeFileSync(join(folder,'here.png'),Buffer.from(swatch,'base64'));
+  writeFileSync(tokens,[
+    ':root {--img:url(./here.png); --fallback:var(--missing,url(./here.png));--unused:url(unused.png)}',
+    '@supports (display:grid) {@supports (unsupported:test) {p {background:url(never-opened.png)}}}',
+    '@supports not (display:grid) { :root {--other:image-set("missing.png" 1x)} }',
+    '@supports (background-image:image-set("not-loaded.png" 2x)) {b {background:var(--absent,url(local.png))}}',
+  ].join('\n'));
+  const file=join(folder,'entry.css');
+  writeFileSync(file,'@import "./theme/tokens.css";.one {background:var(--img,url(not-needed.png))}.two{background:var(--fallback)}');
+  const result=compileView(file);
+  assert.deepEqual(result.metadata.inputs.map(n=>n.file).sort(),['entry.css','here.png','theme/local.png','theme/tokens.css']);
+  assert.equal(result.rust.match(/data:image\/png;base64,/g).length,3);
+  assert.doesNotMatch(result.rust,/never-opened|not-loaded|missing\.png|--img|--fallback/);
+  writeFileSync(tokens,'@supports (display:grid) { :root {--img:url(missing.png)} }');
+  assert.throws(()=>compileView(file),/missing\.png/);
+  writeFileSync(tokens,'\n.broken {\n  width: red;\n}');
+  assert.throws(()=>compileView(file),e=>e instanceof WebDiagnostic && e.location.filename===tokens &&
+    e.location.line===3 && e.location.column===3);
 });
 
 sources.scopes = [

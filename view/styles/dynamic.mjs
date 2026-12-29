@@ -3,10 +3,9 @@
 // arm evaluates its holes. Independent fields never multiply the branch count.
 import {ts} from '@ink/web-syntax';
 import {WebDiagnostic} from '@ink/web-ir';
-import {parse, generate, ident, walk} from 'css-tree';
+import {parse, ident, walk} from 'css-tree';
 import {declarations} from '../styles.mjs';
 import {quote} from './common.mjs';
-import {rewriteImages} from './image-set.mjs';
 import {aliases, longhands, shorthands} from './properties.mjs';
 
 const K = ts.SyntaxKind, F = ts.TypeFlags;
@@ -86,7 +85,7 @@ function parts(node,checker) {
   throw unsupported;
 }
 
-function leaf(field,chunks,node,options) {
+function leaf(field,chunks,node) {
   let text='';
   const slots=[], references=new Set();
   for (const chunk of chunks) {
@@ -105,7 +104,6 @@ function leaf(field,chunks,node,options) {
       diagnostic(node,error.message,'css-native-value');
     }
     const numericTokens=new Set();
-    let changed=false;
     walk(ast,entry=>{
       if (['Number','Dimension','Percentage'].includes(entry.type) && /^[+-]?1$/.test(entry.value)) {
         numericTokens.add(entry.loc.start.offset + entry.value.length - 1);
@@ -115,14 +113,7 @@ function leaf(field,chunks,node,options) {
         if (variable?.type === 'Identifier') references.add(ident.decode(variable.name));
       }
     });
-    if (options.resource) rewriteImages(ast,ref=>{
-      if (ref.startsWith('data:')) return ref;
-      if (slots.length) throw unsupported;
-      changed=true;
-      return options.resource(ref);
-    });
     if (slots.some(slot=>!numericTokens.has(slot.offset))) throw unsupported;
-    if (changed) text = generate(ast);
   }
   const result = {node,text,slots,references,branch:field.values.length,field};
   field.values.push(result);
@@ -133,7 +124,7 @@ function leaf(field,chunks,node,options) {
 function plan(field,node,options) {
   if (field.values.length >= maxCases) throw unsupported;
   node = peel(node);
-  const branch = chunks=>leaf(field,chunks,node,options);
+  const branch = chunks=>leaf(field,chunks,node);
   if (ts.isConditionalExpression(node)) {
     return {test:node.condition,yes:plan(field,node.whenTrue,options),no:plan(field,node.whenFalse,options)};
   }
@@ -202,7 +193,7 @@ function lower(values,options) {
     value.slots.forEach(({offset},index)=>holes.set(source.length+offset,{field:value.field.index,index}));
     source += value.text+';';
   }
-  const result=declarations(source,options.filename,holes);
+  const result=declarations(source,options.filename,holes,options.resource);
   // A hole must be consumed by a typed constructor, never as part of an
   // identifier, quoted string, unit, URL or another numeric token.
   for (const slot of holes.values()) if (!slot.used) throw unsupported;

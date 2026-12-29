@@ -175,32 +175,45 @@ function block(statements) {
   return statements.length ? '{ let mut out = Vec::new();\n' + statements.join('\n') + '\nout }' : 'vec![]';
 }
 
-// Graph expansion checks import conditions in the originating file before
-// opening an imported stylesheet. Dynamic media gates stay in the graph.
-export function acceptsImport(unit,supports,query) {
+// Check feature gates in the originating file before opening an imported
+// stylesheet or resolving its resources. Dynamic media stay in the graph.
+export function acceptsConditions(unit,supports,query) {
   const compiler=new Compiler(unit);
   if (query) media(compiler,query);
   return !supports || supportsImport(compiler,supports);
 }
 
+function sheet(compiler,children) {
+  const rules = activeRules(compiler,children);
+  compiler.collect(rules);
+  return 'css::Sheet(' + compiler.rules(rules) + ')';
+}
+
+// Internal graph entry. Source locations on the expanded nodes retain the
+// consuming file for each declaration, even across nested CSS imports.
+export function compileStyleGraph(children,{filename,resource}) {
+  const compiler=new Compiler({filename,diagnostics:[]});
+  compiler.resource=resource;
+  return {rust:sheet(compiler,children),...compiler.count};
+}
+
 export function compileStyles(source, {filename = '<style>'} = {}) {
   const unit = raiseStyles(source,{filename});
   const compiler = new Compiler(unit);
-  const rules = activeRules(compiler,unit.tree.children);
-  compiler.collect(rules);
-  return compiler.result('css::Sheet(' + compiler.rules(rules) + ')');
+  return compiler.result(sheet(compiler,unit.tree.children));
 }
 
-export function compileInline(source, {filename = '<style attribute>'} = {}) {
-  return declarations(source,filename);
+export function compileInline(source, {filename = '<style attribute>',resource} = {}) {
+  return declarations(source,filename,undefined,resource);
 }
 
 // Bindings are internal compiler slot indexes. Never accept code fragments
 // from declarations or perform string replacements on emitted Rust.
-export function declarations(source,filename,holes) {
+export function declarations(source,filename,holes,resource) {
   const unit = raise(source,{filename,context:'declarationList'});
   const compiler = new Compiler(unit);
   compiler.holes = holes;
+  compiler.resource = resource;
   compiler.collect(unit.tree.children);
   return compiler.result(compiler.simpleDeclarations(unit.tree.children));
 }

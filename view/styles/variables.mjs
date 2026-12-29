@@ -41,6 +41,7 @@ function guarded(value,where,conditions) {
 export class Variables extends Declarations {
   customCache = new WeakMap();
   cycleCache = new WeakMap();
+  anonymousLayers = 0;
   // Custom properties are token substitutions. Only values whose cascade can
   // be compiled into static alternatives are accepted. A guard uses :where()
   // so it never contributes to the specificity of the consuming selector.
@@ -55,11 +56,11 @@ export class Variables extends Declarations {
         const name = node.name.toLowerCase();
         if (name === 'scope' && node.block) this.collect(node.block.children,{...scope,scoped:true});
         if (name === 'layer') {
-          const layers = node.prelude?.children?.[0]?.children ?? [{name: '#anonymous' + node.loc.start.offset}];
+          const layers = node.prelude?.children?.[0]?.children ?? [{name:null}];
           for (const layer of layers) {
             const path = [...scope.layer ?? []];
-            for (const part of layer.name.split('.')) {
-              const key = JSON.stringify([...path,ident.decode(part)]);
+            for (const part of layer.name?.split('.') ?? [null]) {
+              const key = JSON.stringify(part===null ? [null,++this.anonymousLayers] : [...path,ident.decode(part)]);
               if (!this.layers.has(key)) this.layers.set(key,this.layers.size+1);
               path.push(this.layers.get(key));
             }
@@ -182,7 +183,7 @@ export class Variables extends Declarations {
     this.check(value.type === 'Raw',value,'Invalid custom property value');
     try {
       if (!this.customCache.has(value)) this.customCache.set(value,toPlainObject(parse(value.value,
-        {context:'value',positions:true,filename:this.unit.filename,offset:value.loc.start.offset,
+        {context:'value',positions:true,filename:value.loc.source ?? this.unit.filename,offset:value.loc.start.offset,
           line:value.loc.start.line,column:value.loc.start.column})).children);
       return this.customCache.get(value);
     } catch (error) {
