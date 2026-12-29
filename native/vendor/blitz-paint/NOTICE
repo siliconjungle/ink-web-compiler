@@ -1,0 +1,49 @@
+blitz-paint 0.3.0-beta.8 from DioxusLabs/Blitz
+https://github.com/DioxusLabs/blitz/tree/5a130bcb418d6d51215196f982bf7b26a73d4512/packages/blitz-paint
+
+The Rust crate is distributed under MIT OR Apache-2.0. The upstream license
+texts are in LICENSE-MIT and LICENSE-APACHE.
+
+This directory contains only the crate source and manifest, license texts,
+these maintenance files and the two patches below. No other Blitz packages
+or workspace applications are copied here.
+
+  manifest.patch
+    Resolve inherited workspace package fields and dependencies in Cargo.toml
+    for use outside the upstream workspace. Sibling packages still resolve to
+    the same Git revision, with their original dependency features.
+
+  gradient-blend.patch
+    src/gradient.rs resolves positions in CSS pixels within each tile and
+    applies device scaling once. Corner directions use the perpendicular
+    diagonal. Stylo selects the Peniko interpolation space and hue path.
+    Stop fixup handles omitted, backwards and out-of-range positions,
+    premultiplied colour hints, hard edges and repeating gradient phase.
+    Degenerate shapes and zero-length periods follow CSS Images 3.
+    src/render/background.rs isolates the element background for non-normal
+    blend modes, cycles the mode list across layers, and passes the tile
+    rectangle to the gradient resolver. The canvas background colour has
+    already been painted by the root painter.
+
+The pinned local Git tree for packages/blitz-paint is
+5a3d425069533db8a0d0a9180fd6c45c34d8e9fa.
+The tar archive of the exact committed inputs has SHA-256
+f7b041130286e208ef175f10ea502a145d568fb6c43bc6ca7ea54a2ec0c8bd4a.
+The installed source, manifest and two license texts have SHA-256
+3d45146cf440aa67cc54760962ae621acd5e58b0c1ee9cf0fdcbf736bdb04809
+using the relative-name and file-digest sequence in regenerate.mjs.
+
+For an offline integrity check, run from this directory
+    node regenerate.mjs --check
+
+To verify against a local Blitz checkout containing the pinned commit, run
+    node regenerate.mjs --check /path/to/blitz
+
+To regenerate, omit --check. A .tar file can be supplied in place of the
+checkout. Create it from the root of the upstream Git repository using
+    git -c tar.umask=0002 archive --format=tar \
+      5a130bcb418d6d51215196f982bf7b26a73d4512 -- Cargo.toml \
+      LICENSE-APACHE LICENSE-MIT packages/blitz-paint > blitz-paint.tar
+
+Regeneration requires Node, Git and tar. It verifies the archive and the
+patches before installation. Normal builds do not invoke these commands.

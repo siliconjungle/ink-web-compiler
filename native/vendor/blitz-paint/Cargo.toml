@@ -1,0 +1,47 @@
+[package]
+name = "blitz-paint"
+description = "Paint a Blitz Document using anyrender"
+documentation = "https://docs.rs/blitz-paint"
+version = "0.3.0-beta.8"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dioxuslabs/blitz"
+categories = ["gui"]
+edition = "2024"
+rust-version = "1.96.0"
+
+[features]
+default = ["svg"]
+tracing = ["dep:tracing"]
+svg = ["dep:anyrender_svg", "blitz-dom/svg"]
+custom-widget = ["blitz-dom/custom-widget"]
+font-embolden = []
+apple-font-embolden = []
+# Paint overlay scrollbar thumbs on scroll containers, and enable their
+# drag/hover interaction in blitz-dom (off by default while the feature
+# matures).
+scrollbars = ["blitz-dom/scrollbars"]
+
+[dependencies]
+# Blitz dependencies
+anyrender = { version = "0.16.0" }
+anyrender_svg = { version = "0.17.0", default-features = false, optional = true, features = ["image_format_png", "image_format_gif", "image_format_jpeg", "image_format_webp"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
+
+# Servo dependencies
+style = { version = "0.26.0", package = "stylo" }
+
+# DioxusLabs dependencies
+taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "grid_lanes", "block_layout", "content_size", "calc", "detailed_layout_info"] }
+
+# Linebender + WGPU dependencies
+parley = { version = "0.14", default-features = false, features = ["std", "bytemuck"] }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+color = { version = "0.3" }
+peniko = { version = "0.6.0" }
+kurbo = { version = "0.13.1" }
+
+# Other dependencies
+bytemuck = { version = "1" }
+smallvec = { version = "1" }
+tracing = { version = "0.1.40", optional = true }

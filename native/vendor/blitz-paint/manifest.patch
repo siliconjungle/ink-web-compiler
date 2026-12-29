@@ -1,0 +1,66 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -2,12 +2,12 @@
+ name = "blitz-paint"
+ description = "Paint a Blitz Document using anyrender"
+ documentation = "https://docs.rs/blitz-paint"
+-version.workspace = true
+-license.workspace = true
+-repository.workspace = true
+-categories.workspace = true
+-edition.workspace = true
+-rust-version.workspace = true
++version = "0.3.0-beta.8"
++license = "MIT OR Apache-2.0"
++repository = "https://github.com/dioxuslabs/blitz"
++categories = ["gui"]
++edition = "2024"
++rust-version = "1.96.0"
+
+ [features]
+ default = ["svg"]
+@@ -23,30 +23,25 @@
+
+ [dependencies]
+ # Blitz dependencies
+-anyrender = { workspace = true }
+-anyrender_svg = { workspace = true, optional = true, features = [
+-    "image_format_png",
+-    "image_format_gif",
+-    "image_format_jpeg",
+-    "image_format_webp",
+-] }
+-blitz-traits = { workspace = true }
+-blitz-dom = { workspace = true }
++anyrender = { version = "0.16.0" }
++anyrender_svg = { version = "0.17.0", default-features = false, optional = true, features = ["image_format_png", "image_format_gif", "image_format_jpeg", "image_format_webp"] }
++blitz-traits = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
++blitz-dom = { version = "=0.3.0-beta.8", default-features = false, git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
+
+ # Servo dependencies
+-style = { workspace = true }
++style = { version = "0.26.0", package = "stylo" }
+
+ # DioxusLabs dependencies
+-taffy = { workspace = true }
++taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "flexbox_balance", "grid", "grid_lanes", "block_layout", "content_size", "calc", "detailed_layout_info"] }
+
+ # Linebender + WGPU dependencies
+-parley = { workspace = true, features = ["bytemuck"] }
+-skrifa = { workspace = true }
+-color = { workspace = true }
+-peniko = { workspace = true }
+-kurbo = { workspace = true }
++parley = { version = "0.14", default-features = false, features = ["std", "bytemuck"] }
++skrifa = { version = "0.50", default-features = false, features = ["std"] }
++color = { version = "0.3" }
++peniko = { version = "0.6.0" }
++kurbo = { version = "0.13.1" }
+
+ # Other dependencies
+-bytemuck = { workspace = true }
+-smallvec = { workspace = true }
+-tracing = { workspace = true, optional = true }
++bytemuck = { version = "1" }
++smallvec = { version = "1" }
++tracing = { version = "0.1.40", optional = true }
