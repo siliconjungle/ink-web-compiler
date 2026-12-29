@@ -156,6 +156,11 @@ export class Values extends StyleContext {
   }
 
   pixelValue(node,nonnegative = true) {
+    if (isMath(node)) {
+      const value=math(this,[node],'pixels');
+      this.check(value.length && !value.percent,node,'Expected a calculation in absolute CSS lengths');
+      return 'css::fraction('+value.rust+')'+(nonnegative ? '.max(0.)' : '');
+    }
     return this.scalar(node,nonnegative ? 0 : -Infinity,Infinity,this.pixelScale(node));
   }
 

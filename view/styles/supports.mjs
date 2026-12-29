@@ -26,6 +26,9 @@ function declaration(probe,node) {
   // A spanner disables the column layout for its parent in the pinned
   // engine. Avoid enabling a multi-column enhancement that requires one.
   if (prop==='column-span' && id(tokens[0])==='all') return false;
+  // Containment affects positioning, but Blitz does not expose a query
+  // container's size to Stylo. Do not choose a container-query enhancement.
+  if (prop==='container-type' && id(tokens[0])!=='normal') return false;
   // Vello CPU treats luminance masks as alpha masks.
   if (['mask','mask-mode','mask-type'].includes(prop) && tokens.some(n=>id(n)==='luminance')) return false;
   // Only one filter node is executed. Color-matrix and component-transfer

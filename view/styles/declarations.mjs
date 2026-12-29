@@ -1,5 +1,6 @@
 import {paintLayers,layerPosition,backgroundValue,position,image} from './background.mjs';
 import {clipPath} from './shapes.mjs';
+import {ident} from 'css-tree';
 import {path} from './path.mjs';
 import {fontWidth} from './resources.mjs';
 import {gridLine,gridLines,gridTemplate,areas,tracks} from './grid.mjs';
@@ -103,6 +104,23 @@ export class Declarations extends Values {
       case 'text-overflow': return this.textOverflow(nodes);
       case 'aspect-ratio': return this.aspect(nodes);
       case 'clip-path': return clipPath(this,nodes);
+      case '-webkit-text-fill-color': return this.color(first);
+      case 'scrollbar-color':
+        return boxed('css::v::ScrollbarColor::'+(name==='auto' ? 'Auto' :
+          'Colors { thumb: '+this.color(first)+', track: '+this.color(second)+' }'));
+      case 'container-name':
+        if (name==='none' && one) return 'css::v::ContainerName::none()';
+        return 'css::v::ContainerName('+vector(nodes.map(n=>{
+          this.check(n.type==='Identifier' && !['none','and','or','not','default'].includes(id(n)) &&
+            !wide.has(id(n)),n,'Invalid container name');
+          return 'css::CustomIdent('+quote(ident.decode(n.name))+'.into())';
+        }))+'.into())';
+      case 'zoom': {
+        if (name==='normal') return 'css::v::Zoom::Normal';
+        const factor=this.isMath(first) ? '('+this.fraction(first)+').max(0.)' :
+          this.scalar(first,0,Infinity,first.type==='Percentage' ? .01 : 1);
+        return 'css::v::Zoom::new_number('+factor+')';
+      }
       case 'd': return name==='none' ? 'css::v::DProperty::None' : path(this,first);
       case 'caret-color': return 'css::g::color::GenericCaretColor(css::v::color::ColorOrAuto::'+
         (name==='auto' ? 'Auto' : 'Color('+this.color(first)+')')+')';
@@ -193,6 +211,12 @@ export class Declarations extends Values {
     property = aliases.get(property) ?? property;
     const first = nodes[0], name = id(first);
     const only = nodes.length === 1;
+    // This Servo build exposes the container longhands but no ShorthandId.
+    if (property==='container') {
+      const [names,types]=split(nodes,'/');
+      const mode=types ?? (only && wide.has(name) ? nodes : [keyword('normal')]);
+      return this.expand('container-name',names,important)+'\n'+this.expand('container-type',mode,important);
+    }
     const variant = pascal(property);
     const isShort = shorthands.has(property);
     if (!isShort && !longhands.has(property)) this.error(this.current, 'Unsupported CSS property ' + property);
@@ -219,7 +243,7 @@ export class Declarations extends Values {
     } else if (property === 'outline') {
       reset();
       for (const part of nodes) {
-        const kind = borderStyles.has(id(part)) || id(part) === 'auto' ? 'style' : ['Number','Dimension'].includes(part.type) ||
+        const kind = borderStyles.has(id(part)) || id(part) === 'auto' ? 'style' : this.isMath(part) || ['Number','Dimension'].includes(part.type) ||
           ['thin','medium','thick'].includes(id(part)) ? 'width' : 'color';
         put('outline-' + kind,part);
       }
@@ -229,7 +253,7 @@ export class Declarations extends Values {
       const sides = property === 'border' ? physical : ['block','inline'].includes(axis) ?
         [axis+'-start',axis+'-end'] : [axis];
       for (const part of nodes) {
-        const kind = borderStyles.has(id(part)) ? 'style' : ['Number','Dimension'].includes(part.type) ||
+        const kind = borderStyles.has(id(part)) ? 'style' : this.isMath(part) || ['Number','Dimension'].includes(part.type) ||
           ['thin','medium','thick'].includes(id(part)) ? 'width' : 'color';
         for (const side of sides) put('border-' + side + '-' + kind, part);
       }

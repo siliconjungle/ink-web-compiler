@@ -48,6 +48,8 @@ enums('float','none left right inline-start inline-end');
 enums('clear','none left right inline-start inline-end both');
 enums('isolation','auto isolate');
 enums('image-rendering','auto crisp-edges pixelated');
+enums('forced-color-adjust','auto none');
+enums('interactivity','auto inert');
 enums('mask-type','luminance alpha');
 enumProperties.set('mix-blend-mode',{names:blendModes,type:'Blend'});
 enums('user-select','auto text none all');
@@ -88,6 +90,8 @@ for (const side of sides) enumProperties.set('border-'+side+'-style',{names:bord
 export const alignProperties = new Set(['align','justify'].flatMap(k => ['content','items','self'].map(a => k+'-'+a)));
 export const alignments = variants('auto normal start end flex-start flex-end center left right baseline last-baseline stretch self-start self-end space-between space-around space-evenly');
 export const flagProperties = new Map([
+  ['contain',variants('none strict content size inline-size layout style paint')],
+  ['container-type',variants('normal size inline-size')],
   ['grid-auto-flow',variants('column row dense')],
   ['flex-wrap', variants('nowrap wrap wrap-reverse')],
   ['touch-action',variants('none auto pan-x pan-y pinch-zoom manipulation')],
@@ -114,6 +118,7 @@ export const boxShorthands = new Map([
 ]);
 export const motionProperties = new Set('transition-property transition-duration transition-timing-function transition-delay animation-name animation-duration animation-delay animation-timing-function animation-iteration-count animation-direction animation-fill-mode animation-play-state'.split(' '));
 export const longhands = new Set([
+  'container-name','scrollbar-color','-webkit-text-fill-color','zoom',
   ...'mask-origin mask-clip mask-composite mask-image mask-mode mask-position-x mask-position-y mask-repeat mask-size'.split(' '),
   'column-count','column-width','font-size-adjust','tab-size','hyphenate-character','hyphenate-limit-chars',
   'text-emphasis-style','text-emphasis-color','text-emphasis-position','initial-letter',

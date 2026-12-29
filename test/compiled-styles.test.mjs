@@ -445,6 +445,34 @@ test('typographic controls and column resets use exact longhand constructors',()
   }
 });
 
+sources.surfaces = [
+  'html,body {margin:0; padding:0; background:white}',
+  '#title {font:26px/32px monospace; margin:0; width:120px;height:32px;overflow:hidden;',
+  ' background:linear-gradient(to right,red 50%,blue 50%); -webkit-background-clip:text;',
+  ' -webkit-text-fill-color:transparent; color:black}',
+  '#holder {margin-left:32px; width:72px; height:32px; contain:layout paint}',
+  '#pin {position:fixed;top:8px;left:4px;width:50%;height:16px;background:#0f745b}',
+  '#scroll {width:36px;height:24px;overflow:auto; color:#156daa;scrollbar-color:currentColor #fffcdb}',
+  '#zoom {zoom:125%;width:40px;height:16px}',
+  '#edges {width:16px; height:10px; border:solid calc(1pc - 12px) black; outline:calc(1pt + 2pt) solid blue;',
+  ' outline-offset:calc(3px - 5px); border-top-width:calc(1px - 3px)}',
+  '.side {container:Card / inline-size;container-name:Card Side; container-type:size; forced-color-adjust:none}',
+].join('\n');
+
+test('contained layout and clipped text use direct properties without a raw fallback',()=>{
+  const code=compileStyles(sources.surfaces).rust;
+  assert.match(code,/css::P::WebkitTextFillColor/);
+  assert.match(code,/css::v::BackgroundClip::Text/);
+  assert.match(code,/css::v::Contain::LAYOUT \| css::v::Contain::PAINT/);
+  assert.match(code,/css::v::ContainerName\(vec!\[css::CustomIdent\("Card"/);
+  assert.match(code,/css::v::BorderSideWidth::from_px\(css::fraction/);
+  assert.match(compileInline('container:inherit').rust,/css::Id::ContainerType, css::Wide::Inherit/);
+  assert.equal(compileStyles('@supports (container-type:inline-size) {div{height:12px}}').rules,0);
+  for (const css of ['container:and / size','container-name:not','container-name:A or','container-type:size inline-size',
+    'contain:strict paint','scrollbar-color:blue','zoom:-10%','outline-offset:calc(1px + 2)',
+    'border-width:calc(10% + 2px)','border:calc(1em / 2) solid']) assert.throws(()=>compileInline(css),WebDiagnostic,css);
+});
+
 sources.masks = [
   'html,body {margin:0} main {display:flex;background:white}',
   'main > div {width:24px;height:24px;background:#2a59d2}',
@@ -877,6 +905,53 @@ fn main() -> ink_web_render::Result<()> {
         d.resolve_at_frame_time();
         assert_eq!(size(&d,node),(152.,36.));
         assert_eq!(size(&d,next),(24.,16.));
+    }
+    {
+        use ink_web_render::{Program, Screen, StyleBook, V, View};
+        let program=Program {
+            title:"Gradient text",
+            start:|cx| {
+                let title=cx.component(V::Lit("div"),cx.object(&[("id",V::Lit("title")),("children",V::Lit("MMMMMMMMMMMM"))]));
+                let pin=cx.component(V::Lit("div"),cx.object(&[("id",V::Lit("pin"))]));
+                let holder=cx.component(V::Lit("div"),cx.object(&[("id",V::Lit("holder")),("children",pin)]));
+                Ok(cx.component(V::Lit("main"),cx.object(&[("children",cx.array(vec![title,holder]))])))
+            },
+            styles:||Ok(StyleBook {sheet:surfaces(),inline:vec![]}),
+        };
+        let mut view=View::new(program,Screen {width:120,height:64,scale:1.,dark:false})?;
+        let pin=&view.inspect("#pin")?[0];
+        assert_eq!((pin.x,pin.y,pin.width,pin.height),(36.,40.,36.,16.));
+        let output=view.paint(false)?;
+        let mut counts=[0;4];
+        for (i,px) in output.rgba.chunks_exact(4).take(120*32).enumerate() {
+            match px {
+                [255,255,255,255] => counts[0]+=1,
+                [255,0..=32,0..=32,255] if i%120<60 => counts[1]+=1,
+                [0..=32,0..=32,255,255] if i%120>=60 => counts[2]+=1,
+                [0..=32,0..=32,0..=32,255] => counts[3]+=1,
+                _=>(),
+            }
+        }
+        // White outside glyphs, strong red and blue on opposite sides,
+        // and no unmasked black text over the gradient.
+        assert!(counts[0]>1000 && counts[1]>10 && counts[2]>10 && counts[3]==0,"text pixels {counts:?}");
+        let center=(120*48+48)*4;
+        assert_eq!(&output.rgba[center..center+4],&[15,116,91,255]);
+        let (mut d,owner,body)=base();
+        let scroll=add(&mut d,body,"div",&[("id","scroll")]);
+        let zoom=add(&mut d,body,"div",&[("id","zoom")]);
+        let edges=add(&mut d,body,"div",&[("id","edges")]);
+        css::attach(&mut d,owner,&surfaces())?;
+        d.resolve_at_time_origin();
+        assert_eq!(size(&d,zoom),(50.,20.));
+        assert_eq!(size(&d,edges),(24.,14.));
+        assert_eq!(d.resolved_style_value(edges,"outline-offset"),"-2px");
+        let blitz_dom::node::ScrollbarColor::Colors{thumb,track}=d.get_node(scroll).unwrap().scrollbar_color()
+            else { panic!("expected explicit scrollbar colors") };
+        for (color,rgb) in [(thumb,[21u8,109,170]),(track,[255,252,219])] {
+            let c=color.into_srgb_legacy().components;
+            assert_eq!([c.0,c.1,c.2].map(|n|(n*255.).round() as u8),rgb);
+        }
     }
     {
         use ink_web_render::{Program, Screen, StyleBook, V, View};

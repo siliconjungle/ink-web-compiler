@@ -102,6 +102,10 @@ export function math(c,nodes,dimension='length') {
       c.check(node.type==='Dimension' && ['ms','s'].includes(unit),node,'Expected a CSS time');
       const seconds=c.scalar(node,-Infinity,Infinity,unit==='ms' ? .001 : 1);
       out = {length:true,percent:false,rust:'css::Math::Leaf(css::Leaf::Time(css::v::NoCalcTime::from_seconds('+seconds+')))'};
+    } else if (dimension==='pixels') {
+      // BorderSideWidth exposes a pixel constructor only. Convert each
+      // absolute unit while retaining dimension checks on the entire tree.
+      out={...number(c.pixelValue(node,false)),length:true};
     } else {
       c.check(dimension==='length',node,'Expected a number or percentage');
       out = {length:true,percent:false,rust:'css::Math::Leaf(css::Leaf::Length('+c.lengthUnit(node)+'))'};
