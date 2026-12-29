@@ -2,7 +2,9 @@ import {variants, pascal} from './common.mjs';
 import {blendModes} from './background.mjs';
 
 export const wide = variants('initial inherit revert revert-layer unset');
-export const cursorKinds = variants('auto none default pointer context-menu help progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing zoom-in zoom-out');
+export const cursorKinds = variants('auto none default pointer context-menu help progress wait cell crosshair text vertical-text '+
+  'alias copy move no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize '+
+  'w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out');
 export const physical = ['top','right','bottom','left'];
 const logical = ['block-start','block-end','inline-start','inline-end'];
 export const corners = ['top-left','top-right','bottom-right','bottom-left'];

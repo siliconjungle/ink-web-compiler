@@ -284,6 +284,20 @@ const sources = Object.fromEntries(layouts.map(name => [
   name, read('./layout-fixtures/' + name + '.html').match(/<style>([\s\S]*?)<\/style>/)[1],
 ]));
 sources.panel = read('../examples/linked-ui/styles.ts').split('\x60')[1];
+const cursors=('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move '+
+  'no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize '+
+  'ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out').split(' ');
+sources.cursors='body{margin:0} div{position:absolute;top:0;height:14px;width:14px}\n'+cursors.map((cursor,i)=>
+  '.cursor'+i+'{left:'+(i*16)+'px;cursor:'+cursor+'}').join('\n');
+test('browser cursor keywords lower to native CSS including splitter handles',()=>{
+  for (const cursor of cursors) assert.match(compileInline('cursor:'+cursor).rust,/css::CursorKind::/);
+  assert.match(compileInline('cursor:EW-RESIZE').rust,/css::CursorKind::EwResize/);
+  const source='export default function Split(){return <div style={{cursor:"ew-resize"}}/>}';
+  assert.match(compileView('split.tsx',{source}).rust,/css::CursorKind::EwResize/);
+  for (const bad of ['resize','resize-ew','e-resize w-resize','url(icon.cur), pointer']) {
+    assert.throws(()=>compileInline('cursor:'+bad), WebDiagnostic);
+  }
+});
 sources.motion = [
   '@keyframes grow { from { height: 10px } to { height: 90px } }',
   '#item { width: 60px; transition: width 1s linear }',
@@ -1057,6 +1071,7 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     ].join('\n');
     const code = Object.entries(sources).map(([name,source]) =>
       'pub fn ' + name + '() -> css::Sheet { ' + compileStyles(source).rust + ' }');
+    code.push('const CURSORS: &[&str] = &'+JSON.stringify(cursors)+';');
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
@@ -1112,6 +1127,19 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        let (mut d,owner,body)=base();
+        for i in 0..CURSORS.len() {
+            add(&mut d,body,"div",&[("class",&format!("cursor{i}"))]);
+        }
+        css::attach(&mut d,owner,&cursors())?;
+        d.resolve_at_time_origin();
+        for (i,&name) in CURSORS.iter().enumerate() {
+            d.set_hover_to((i*16+6) as f32,6.);
+            let expected=match name {"none"=>None, "auto"=>Some("default"), _=>Some(name)};
+            assert_eq!(d.get_cursor().map(|icon|icon.name()), expected, "cursor {name}");
+        }
+    }
     {
         use ink_web_render::{Screen,View};
         let screen=Screen {width:219,height:160,scale:1.,dark:false};
