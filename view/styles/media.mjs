@@ -4,6 +4,30 @@ import {math} from './math.mjs';
 const features = new Map([['width','m.width'],['height','m.height'],['resolution','m.scale'],
   ['aspect-ratio','(m.width / m.height)']]);
 
+// The boolean form of a discrete feature matches unless its value is
+// "none" or "no-preference". A hybrid device can have multiple any-pointer
+// matches. Do not collapse the union into a single primary pointer.
+function flag(expression,on,off) {
+  return {boolean:expression, [on]:expression, [off]:'!'+expression};
+}
+function pointer(field) {
+  return {boolean:'!'+field+'.is_empty()',none:field+'.is_empty()',
+    fine:field+'.contains(css::Pointer::FINE)',coarse:field+'.contains(css::Pointer::COARSE)'};
+}
+const discrete = new Map([
+  ['prefers-color-scheme',{boolean:'true',dark:'m.dark',light:'!m.dark'}],
+  ['orientation',{boolean:'true',portrait:'m.width <= m.height',landscape:'m.width > m.height'}],
+  ['prefers-reduced-motion',flag('m.reduced_motion','reduce','no-preference')],
+  ['prefers-reduced-transparency',flag('m.reduced_transparency','reduce','no-preference')],
+  ['forced-colors',flag('m.forced_colors','active','none')],
+  ['prefers-contrast',{boolean:'m.contrast != css::Contrast::NoPreference',
+    'no-preference':'m.contrast == css::Contrast::NoPreference',less:'m.contrast == css::Contrast::Less',
+    more:'m.contrast == css::Contrast::More',custom:'m.contrast == css::Contrast::Custom'}],
+  ['pointer',pointer('m.pointer')],['any-pointer',pointer('m.any_pointer')],
+  ['hover',flag('m.pointer.contains(css::Pointer::HOVER)','hover','none')],
+  ['any-hover',flag('m.any_pointer.contains(css::Pointer::HOVER)','hover','none')],
+]);
+
 // Media lengths resolve against the initial font size and the viewport,
 // independent of author changes to the root's own font size or writing mode.
 function length(ctx,node) {
@@ -53,8 +77,11 @@ export function media(ctx, node) {
     case 'MediaQuery': {
       const type = node.mediaType?.toLowerCase();
       ctx.check(!type || ['all','screen','print','speech'].includes(type), node, 'Unsupported media type');
-      const predicate = (!type || type === 'screen' || type === 'all') ? 'true' : 'false';
-      const expr = node.condition && predicate === 'true' ? media(ctx, node.condition) : predicate;
+      let expr = !type || type === 'all' ? 'true' :
+        type === 'speech' ? 'false' : 'm.media_type == css::MediaType::'+type+'()';
+      if (node.condition && expr !== 'false') {
+        expr = expr === 'true' ? media(ctx,node.condition) : expr+' && '+sub(node.condition);
+      }
       return node.modifier?.toLowerCase() === 'not' ? '!(' + expr + ')' : expr;
     }
     case 'Condition': {
@@ -72,11 +99,12 @@ export function media(ctx, node) {
     case 'Feature': {
       const feature = node.name.toLowerCase();
       const key = feature.replace(/^(min|max)-/, '');
-      if (feature === 'prefers-color-scheme' && ['light','dark'].includes(id(node.value))) {
-        return id(node.value) === 'dark' ? 'm.dark' : '!m.dark';
-      }
-      if (feature === 'orientation' && ['portrait','landscape'].includes(id(node.value))) {
-        return id(node.value) === 'portrait' ? 'm.width <= m.height' : 'm.width > m.height';
+      const choices = discrete.get(feature);
+      if (choices) {
+        if (!node.value) return choices.boolean;
+        const choice = id(node.value);
+        ctx.check(choice !== 'boolean' && Object.hasOwn(choices,choice),node,'Invalid value for '+feature);
+        return choices[choice];
       }
       if (features.has(key)) {
         const operand = features.get(key);

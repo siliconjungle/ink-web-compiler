@@ -34,11 +34,15 @@ pub use style::color::{
 };
 pub use style::counter_style::CounterStyle;
 pub use style::font_face as font;
+pub use style::media_queries::MediaType;
 pub use style::properties::ShorthandId as Short;
 pub use style::properties::{
     CSSWideKeyword as Wide, LonghandId as Id, PropertyDeclaration as P, longhands as lh,
 };
+pub use style::queries::values::PrefersContrast as Contrast;
+use style::queries::values::{PrefersReducedMotion, PrefersReducedTransparency};
 pub use style::selector_parser::{NonTSPseudoClass as Pseudo, PseudoElement as Element};
+pub use style::servo::media_features::PointerCapabilities as Pointer;
 pub use style::values::CustomIdent;
 pub use style::values::computed::font::{GenericFontFamily as Family, SingleFontFamily as Face};
 pub use style::values::computed::ui::CursorKind;
@@ -86,13 +90,39 @@ pub enum Rule {
     Keyframes(&'static str, Vec<Frame>, u32, u32),
 }
 
-/// The CSS viewport in logical pixels. Reattach conditional sheets when
-/// these inputs change. Lengths in property declarations stay live in Stylo.
+/// The CSS viewport in logical pixels and media-query inputs. Reattach
+/// conditional sheets on changes. Property lengths stay live in Stylo.
+#[derive(Clone)]
 pub struct Media {
     pub width: f32,
     pub height: f32,
     pub dark: bool,
     pub scale: f32,
+    pub media_type: MediaType,
+    pub contrast: Contrast,
+    pub reduced_motion: bool,
+    pub reduced_transparency: bool,
+    pub forced_colors: bool,
+    pub pointer: Pointer,
+    pub any_pointer: Pointer,
+}
+
+impl Media {
+    /// Flush pending viewport and media-type changes before taking a snapshot.
+    pub fn from_document(doc: &mut BaseDocument) -> Self {
+        let device = doc.stylist_device();
+        Self {
+            media_type: device.media_type(),
+            contrast: device.contrast(),
+            reduced_motion: device.reduced_motion() == PrefersReducedMotion::Reduce,
+            reduced_transparency: device.reduced_transparency()
+                == PrefersReducedTransparency::Reduce,
+            forced_colors: device.forced_colors() == v::color::ForcedColors::Active,
+            pointer: device.primary_pointer_capabilities(),
+            any_pointer: device.all_pointer_capabilities(),
+            ..Self::from(doc.viewport())
+        }
+    }
 }
 
 impl From<&Viewport> for Media {
@@ -103,6 +133,13 @@ impl From<&Viewport> for Media {
             height,
             dark: viewport.color_scheme == ColorScheme::Dark,
             scale: viewport.scale(),
+            media_type: MediaType::screen(),
+            contrast: Contrast::NoPreference,
+            reduced_motion: false,
+            reduced_transparency: false,
+            forced_colors: false,
+            pointer: Pointer::default(),
+            any_pointer: Pointer::default(),
         }
     }
 }
@@ -343,6 +380,18 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule>
 
 /// Attach an author sheet using the document's origin, URL and shared lock.
 pub fn attach(doc: &mut BaseDocument, owner: NodeId, sheet: &Sheet) -> crate::Result<()> {
+    let media = Media::from_document(doc);
+    attach_with_media(doc, owner, sheet, &media)
+}
+
+/// Optionally supply shell preferences which the default Blitz device does not
+/// expose. These affect authored media queries, not the platform paint policy.
+pub fn attach_with_media(
+    doc: &mut BaseDocument,
+    owner: NodeId,
+    sheet: &Sheet,
+    media: &Media,
+) -> crate::Result<()> {
     doc.get_node(owner)
         .and_then(|node| node.element_data())
         .ok_or("style owner must be an element")?;
@@ -351,7 +400,7 @@ pub fn attach(doc: &mut BaseDocument, owner: NodeId, sheet: &Sheet) -> crate::Re
     let stylesheet = doc.make_stylesheet("", Origin::Author);
     let lock = doc.guard();
     let target = stylesheet.0.contents.read_with(&lock.read()).rules.clone();
-    let compiled = rules(&sheet.0, lock, &Media::from(doc.viewport()));
+    let compiled = rules(&sheet.0, lock, media);
     target.write_with(&mut lock.write()).0 = compiled;
     doc.add_stylesheet_for_node(stylesheet, owner);
     Ok(())

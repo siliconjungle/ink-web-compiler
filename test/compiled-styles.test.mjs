@@ -293,6 +293,21 @@ sources.math = [
   'margin: calc(2px * pow(2,3)) calc(1px * sqrt(4)) calc(2px * log(8,2)) calc(1px * exp(0));',
   'flex-grow:calc(2 * sign(1em)); flex-shrink:calc(progress(1,0,3)); box-shadow:0 1px calc(2px + 1em) #f00 }',
 ].join('\n');
+sources.preferences = [
+  '#controls {width:1px;height:1px}',
+  '@media only screen and (prefers-reduced-motion:no-preference) { #controls {width:50px} }',
+  '@media screen and (prefers-reduced-motion) { #controls {width:80px} }',
+  '@media print and (orientation:landscape) { #controls {width:110px} }',
+  '@media not print and (orientation:landscape) { #controls {height:25px} }',
+  '@media (prefers-contrast:more) { #controls {height:32px} }',
+  '@media (prefers-contrast:less) { #controls {height:40px} }',
+  '@media (prefers-contrast:custom) and (forced-colors:active) { #controls {height:48px} }',
+  '@media (prefers-contrast) and (prefers-reduced-transparency:reduce) { #controls {z-index:20} }',
+  '@media (pointer:coarse) and (hover:none) { #controls {margin-left:7px} }',
+  '@media (any-pointer:fine) and (any-pointer:coarse) and (any-hover:hover) { #controls {margin-right:9px} }',
+  '@media (pointer:none) and (any-pointer:none) and (any-hover:none) { #controls {margin-right:15px} }',
+  '@media (pointer:fine) and (hover) and (forced-colors:none) { #controls {margin-left:11px} }',
+].join('\n');
 sources.media_math = [
   ':root { font-size:30px; --width:30px; --height:10px }',
   '@media (min-width:calc(20em + 10vw)) and (min-resolution:96dpi) { :root { --width:120px } }',
@@ -725,6 +740,11 @@ test('media, arithmetic and selector syntax become typed Rust', () => {
   assert.match(responsive.rust,/css::media_length\(css::Math::Sum/);
   assert.match(responsive.rust,/m\.width \/ m\.height/);
   assert.match(responsive.rust,/m\.width \* 0.1f32/);
+  const preferences = compileStyles(sources.preferences);
+  assert.match(preferences.rust,/m\.media_type == css::MediaType::print\(\)/);
+  assert.match(preferences.rust,/m\.any_pointer\.contains\(css::Pointer::COARSE\)/);
+  assert.match(preferences.rust,/m\.contrast == css::Contrast::Less/);
+  assert.doesNotMatch(preferences.rust,/prefers-contrast|reduced-motion|any-pointer/);
 });
 
 test('malformed, unsupported and unresolvable input fails at its source', () => {
@@ -733,6 +753,9 @@ test('malformed, unsupported and unresolvable input fails at its source', () => 
     '@media (width:height){}','@media (300px > width < 600px) {}','@media (width < 10px < 20px) {}',
     '@media (width > 400px) and (height > 20rem) or (resolution > 2x) {}',
     '@media (min-width:calc(10px + 20%)) {}','@media (aspect-ratio:0/0){}',
+    '@media (prefers-reduced-motion:true) {}','@media (prefers-contrast:high) {}',
+    '@media (pointer:boolean) {}','@media (any-hover:constructor) {}','@media (hover:fine) {}',
+    '@media (min-pointer:coarse) {}','@media (forced-colors:light) {}',
     'a:bogus { width: 10px }','a:has(:has(.b)) {width:1px}',
     'a { width: 1e99px }','a {color:var(--missing)}',
     'a {--x:var(--y);--y:var(--x);color:var(--x)}',
@@ -1153,6 +1176,49 @@ fn main() -> ink_web_render::Result<()> {
         css::attach(&mut d,owner,&rules)?;
         d.resolve_at_frame_time();
         check(&d,110.);
+    }
+    {
+        let (mut d,owner,body)=base();
+        let controls=add(&mut d,body,"div",&[("id","controls")]);
+        let rules=preferences();
+        css::attach(&mut d,owner,&rules)?;
+        d.resolve_at_time_origin();
+        assert_eq!(size(&d,controls),(50.,25.));
+        d.set_media_type(css::MediaType::print());
+        css::attach(&mut d,owner,&rules)?;
+        d.resolve_at_frame_time();
+        assert_eq!(size(&d,controls),(110.,1.));
+        d.set_media_type(css::MediaType::screen());
+        let mut m=css::Media::from_document(&mut d);
+        m.reduced_motion=true;
+        m.reduced_transparency=true;
+        m.contrast=css::Contrast::More;
+        m.pointer=css::Pointer::COARSE;
+        m.any_pointer=m.pointer|css::Pointer::FINE|css::Pointer::HOVER;
+        css::attach_with_media(&mut d,owner,&rules,&m)?;
+        d.resolve_at_frame_time();
+        assert_eq!(size(&d,controls),(80.,32.));
+        assert_eq!(d.resolved_style_value(controls,"z-index"),"20");
+        assert_eq!(d.resolved_style_value(controls,"margin-left"),"7px");
+        assert_eq!(d.resolved_style_value(controls,"margin-right"),"9px");
+        m.pointer=css::Pointer::empty();
+        m.any_pointer=m.pointer;
+        m.forced_colors=true;
+        m.contrast=css::Contrast::Custom;
+        css::attach_with_media(&mut d,owner,&rules,&m)?;
+        d.resolve_at_frame_time();
+        assert_eq!(size(&d,controls),(80.,48.));
+        assert_eq!(d.resolved_style_value(controls,"margin-left"),"0px");
+        assert_eq!(d.resolved_style_value(controls,"margin-right"),"15px");
+        m.contrast=css::Contrast::Less;
+        m.forced_colors=false;
+        m.pointer=css::Pointer::FINE|css::Pointer::HOVER;
+        m.any_pointer=m.pointer;
+        css::attach_with_media(&mut d,owner,&rules,&m)?;
+        d.resolve_at_frame_time();
+        assert_eq!(size(&d,controls),(80.,40.));
+        assert_eq!(d.resolved_style_value(controls,"margin-left"),"11px");
+        assert_eq!(d.resolved_style_value(controls,"margin-right"),"0px");
     }
     {
         let (mut d,owner,body)=base();
