@@ -85,7 +85,8 @@ const cases = [
   },
   {
     title:'responsive images switch source after a live resize', file:'picture',
-    width:400,resize:680, boxes:pictureBoxes, points:[[18,20,'bd5331'],[36,60,'bd5331'],[60,100,'bd5331']],
+    width:400,resize:680, selected:{art:'clay.svg',sized:'width-420.svg',density:'clay.svg'},
+    boxes:pictureBoxes, points:[[18,20,'bd5331'],[36,60,'bd5331'],[60,100,'bd5331']],
   },
   {
     title:'responsive images select dense candidates for the same CSS box', file:'picture',
@@ -138,12 +139,18 @@ const cases = [
   },
 ];
 
-async function chromiumFrame(filename, selectors, {width, height, resize, scale, dark}) {
+async function chromiumFrame(filename, selectors, {width, height, resize, scale, dark, selected}) {
   const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: scale,
     colorScheme: dark ? 'dark' : 'light'});
   try {
     await page.goto(pathToFileURL(filename).href);
     if (resize) await page.setViewportSize({width: resize, height});
+    // decode() can resolve against the old source while the viewport
+    // change still awaits responsive-image selection in Chromium.
+    if (selected) await page.waitForFunction(expected=>Object.entries(expected).every(([id,name])=>{
+      const img=document.getElementById(id);
+      return img.complete && img.currentSrc.endsWith('/'+name);
+    }),selected,{timeout:10_000});
     const elements = await page.evaluate(async names => {
       await document.fonts.ready;
       await Promise.all([...document.images].map(img=>img.decode()));
