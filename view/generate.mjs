@@ -7,7 +7,7 @@ import {decodeHTMLStrict} from 'entities';
 
 const K = ts.SyntaxKind;
 const globals = new Set([
-  'Math','Object','Array','Map','Set','String','Number','Boolean','JSON','Error','TypeError','RangeError',
+  'Math','Object','Array','Map','Set','Promise','AggregateError','String','Number','Boolean','JSON','Error','TypeError','RangeError',
   'parseInt','parseFloat','isNaN','isFinite','console','Date','performance','window',
   'setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','queueMicrotask',
 ]);
@@ -487,9 +487,11 @@ export class Generator {
         this.graph.containerId=id;
         return `cx.container(${quote(id)})?`;
       }
+      if (ts.isNewExpression(node) && ts.isIdentifier(callee) && callee.text==='Promise' && !scope.resolve('Promise'))
+        return `cx.new_promise(arg(&${this.list(node.arguments??[],scope)},0))?`;
       if (ts.isNewExpression(node) && ts.isIdentifier(callee) && ['Map','Set'].includes(callee.text) && !scope.resolve(callee.text))
         return `cx.new_collection(${quote(callee.text)},&${this.list(node.arguments??[],scope)})?`;
-      if (ts.isNewExpression(node) && (!ts.isIdentifier(callee) || !['Error','TypeError','RangeError','Array','Object'].includes(callee.text)))
+      if (ts.isNewExpression(node) && (!ts.isIdentifier(callee) || !['Error','TypeError','RangeError','AggregateError','Array','Object'].includes(callee.text)))
         this.fail(node,'This constructor does not have a native implementation');
       const args=this.list(node.arguments??[],scope);
       if (ts.isElementAccessExpression(callee) || ts.isPropertyAccessExpression(callee)) {

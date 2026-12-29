@@ -50,7 +50,9 @@ pub(crate) enum Data {
     Error {
         name: &'static str,
         message: V,
+        errors: V,
     },
+    Promise(std::rc::Rc<RefCell<crate::promises::State>>),
     Object(IndexMap<String, V>),
     Namespace(IndexMap<String, V>),
     Array(Vec<V>),
@@ -79,6 +81,7 @@ struct Heap {
 #[derive(Default)]
 pub struct Cx {
     heap: RefCell<Heap>,
+    pub(crate) jobs: crate::promises::Jobs,
     pub(crate) hooks: RefCell<Hooks>,
     pub(crate) changed: Cell<bool>,
     pub(crate) now: Cell<u64>,
@@ -107,6 +110,7 @@ impl Cx {
     }
     pub(crate) fn collect(&self, mut roots: Vec<V>) {
         self.hooks.borrow().roots(&mut roots);
+        self.jobs.roots(&mut roots);
         roots.extend(self.mounted.get());
         if let Some((value, _)) = self.focus_request.get() {
             roots.push(value)
@@ -130,7 +134,11 @@ impl Cx {
                     roots.extend(fields.values().copied());
                 }
                 Data::Element { tag, props, key } => roots.extend([*tag, *props, *key]),
-                Data::Binding(v) | Data::Error { message: v, .. } => roots.push(*v),
+                Data::Binding(v) => roots.push(*v),
+                Data::Error {
+                    message, errors, ..
+                } => roots.extend([*message, *errors]),
+                Data::Promise(state) => state.borrow().roots(&mut roots),
             }
         }
         for (i, keep) in seen.iter().enumerate() {
@@ -277,7 +285,8 @@ impl Cx {
             V::Id(_) => match self.data(v) {
                 Some(Data::Text(s)) => s,
                 Some(Data::ImageHint(s, _)) => s.to_string(),
-                Some(Data::Error { name, message }) => {
+                Some(Data::Promise(_)) => "[object Promise]".to_owned(),
+                Some(Data::Error { name, message, .. }) => {
                     let details = self.text(message);
                     if details.is_empty() {
                         name.to_owned()
@@ -445,11 +454,19 @@ impl Cx {
             ) {
                 return Ok(self.collection_get(receiver, key));
             }
+            if matches!(&self.heap.borrow().items[id], Some(Data::Promise(_))) {
+                return self.promise_field(key);
+            }
             match &self.heap.borrow().items[id] {
-                Some(Data::Error { name, message }) => {
+                Some(Data::Error {
+                    name,
+                    message,
+                    errors,
+                }) => {
                     return Ok(match key {
                         "name" => V::Lit(name),
                         "message" => *message,
+                        "errors" => *errors,
                         _ => V::Undefined,
                     });
                 }
@@ -581,7 +598,11 @@ impl Cx {
         } else {
             self.string(self.text(details))
         };
-        self.alloc(Data::Error { name, message })
+        self.alloc(Data::Error {
+            name,
+            message,
+            errors: V::Undefined,
+        })
     }
     pub fn raise(&self, value: V) -> Box<dyn std::error::Error> {
         Box::new(Raised {
@@ -608,6 +629,7 @@ impl Cx {
             _ if name == "Object" => true,
             Some(Data::Error { name: kind, .. }) => name == "Error" || name == kind,
             Some(Data::Array(_)) => name == "Array",
+            Some(Data::Promise(_)) => name == "Promise",
             Some(Data::Keyed(set)) => name == if set.borrow().map { "Map" } else { "Set" },
             _ => self.get(v, "constructor")? == ctor,
         };

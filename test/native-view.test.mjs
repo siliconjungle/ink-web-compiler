@@ -793,3 +793,80 @@ test('density corrections and measured dimensions stay separate on source change
   assert.equal(text(run([click('#read')],['output']),'output'),'80/40/64/32');
   assert.equal(text(run([click('#toggle'),click('#read')],['output']),'output'),'40/20/64/32');
 });
+
+test('native promises share FIFO microtasks, adopt thenables and suspend across timers',native,t=>{
+  const view=compileView('promises.jsx',{source:`
+    import {useState} from 'react';
+    export default function Ledger(){
+      const [log,set]=useState([]);
+      const add=x=>set(previous=>[...previous,x]);
+      function order(){
+        setTimeout(()=>{add("timer");queueMicrotask(()=>add("nested"))},0);
+        const p=new Promise((resolve,reject)=>{add("start");resolve(3);reject(42);throw 0});
+        const q=p.then(n=>{add(n);return n+1}).then(add);
+        window.queueMicrotask(()=>{add("middle");queueMicrotask(()=>add("tail"))});
+        p.then(()=>add("same"));
+        add(Promise.resolve(p)===p && p instanceof Promise && window.Promise===Promise);
+        setTimeout(()=>add("last"),0);
+      }
+      function chaining(){
+        const {promise,resolve,reject}=Promise.withResolvers();
+        promise.then(v=>{throw new TypeError(v)}).catch(e=>{add(e.name);return e.message})
+          .finally(()=>new Promise(f=>setTimeout(()=>{add("release");f()},4))).then(add);
+        resolve({label:"slow",then(ok){setTimeout(()=>ok(this.label),5)}});
+        reject("late");
+        Promise.reject("kept").finally(()=>1).catch(add);
+        Promise.resolve("discarded").finally(()=>Promise.reject("replaced")).catch(add);
+        let cycle=Promise.resolve().then(()=>cycle);
+        cycle.catch(e=>add(e instanceof TypeError));
+      }
+      return <main>
+        <button id="order" onClick={order}>Run</button>
+        <button id="chain" onClick={chaining}>Chain</button>
+        <p id="log">{log.join("/")}</p>
+      </main>
+    }`});
+  assert.match(view.rust,/cx\.new_promise\(/);
+  const {run}=isolate(t,view);
+  function log(id,ms=0){return text(run([click(id),wait(ms)],['#log']),'#log')}
+  assert.equal(log('#order'),'start/true/3/middle/same/4/tail/timer/nested/last');
+  assert.equal(log('#chain',3),'true/kept/replaced');
+  assert.equal(log('#chain',7),'true/kept/replaced/TypeError');
+  assert.equal(log('#chain',9),'true/kept/replaced/TypeError/release/slow');
+});
+
+
+test('native promises preserve iterable order, rejection values and first resolution',native,t=>{
+  const view=compileView('batches.tsx',{source:`
+    /// <reference lib="esnext" />
+    import {useState} from 'react';
+    export default function Reports(){
+      const [status,set]=useState<Record<string,string>>({});
+      const put=(key:string,value:unknown)=>set(x=>({...x,[key]:String(value)}));
+      const batch=()=>{
+        const a=new Promise(r=>setTimeout(()=>r("A"),8)), b=Promise.resolve("B");
+        const slow=new Promise((_,r)=>setTimeout(()=>r("X"),4)), fast=Promise.reject("Y");
+        Promise.all(new Set([a,b,b])).then(v=>put("order",v));
+        Promise.all([slow,fast]).catch(e=>put("first",e));
+        Promise.race([a,b]).then(v=>put("race",v));
+        Promise.any([slow,a,fast]).then(v=>put("any",v));
+        Promise.any([slow,fast]).catch(e=>put("errors",[e instanceof Error,e instanceof AggregateError,e.errors]));
+        Promise.allSettled([a,slow,b]).then(items=>put("report",
+          items.map(item=>item.status==='fulfilled'?item.value:item.reason)));
+        Promise.all([]).then(v=>put("empty",v.length));
+        Promise.any([]).catch(e=>put("none",e.errors.length));
+        Promise.race([]).then(()=>put("never","bad"));
+        Promise.try((n:number)=>{throw {n}},7).catch(e=>put("caught",e.n));
+        Promise.resolve({then(ok:(value:string)=>void){ok("once");ok("twice");throw "late"}}).then(v=>put("lock",v));
+        new Promise(()=>{throw "original"}).catch(e=>put("original",e));
+      };
+      return <main><button id="run" onClick={batch}>Run</button>
+        <p id="out">{[status.order,status.first,status.race,status.any,status.errors,status.report,status.empty,
+          status.none,status.never,status.caught,status.lock,status.original].join('|')}</p></main>;
+    }`});
+  const {run}=isolate(t,view);
+  const state=ms=>text(run([click('#run'),wait(ms)],['#out']),'#out');
+  assert.equal(state(0),'|Y|B||||0|0||7|once|original');
+  assert.equal(state(4),'|Y|B||true,true,X,Y||0|0||7|once|original');
+  assert.equal(state(8),'A,B|Y|B|A|true,true,X,Y|A,X,B|0|0||7|once|original');
+});

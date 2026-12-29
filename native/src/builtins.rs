@@ -60,6 +60,7 @@ impl Cx {
     }
     pub fn builtin(&self, name: &'static str) -> V {
         match name {
+            "Promise" => self.promise_constructor(),
             "setTimeout"
             | "setInterval"
             | "clearTimeout"
@@ -79,6 +80,7 @@ impl Cx {
             }
             "window" => {
                 let window = self.object(&[
+                    ("Promise", self.promise_constructor()),
                     ("innerWidth", V::Num(self.width.get() as f64)),
                     ("innerHeight", V::Num(self.height.get() as f64)),
                 ]);
@@ -89,6 +91,7 @@ impl Cx {
                     "clearInterval",
                     "requestAnimationFrame",
                     "cancelAnimationFrame",
+                    "queueMicrotask",
                 ] {
                     self.set(window, timer, self.timer_function(timer))
                         .expect("window");
@@ -125,6 +128,19 @@ impl Cx {
                         V::Lit("isNaN") => Ok(V::Bool(cx.number(a).is_nan())),
                         V::Lit("parseInt") => Ok(V::Num(cx.parse_int(a, arg(args, 1)))),
                         V::Lit("parseFloat") => Ok(V::Num(cx.parse_float(a))),
+                        V::Lit("AggregateError") => {
+                            let errors = cx.array(cx.iter(a)?.collect());
+                            let message = arg(args, 1);
+                            Ok(cx.alloc(Data::Error {
+                                name: "AggregateError",
+                                message: if message.missing() {
+                                    V::Lit("")
+                                } else {
+                                    cx.string(cx.text(message))
+                                },
+                                errors,
+                            }))
+                        }
                         V::Lit(kind @ ("Error" | "TypeError" | "RangeError")) => {
                             Ok(cx.error(kind, a))
                         }

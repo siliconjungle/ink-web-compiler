@@ -297,11 +297,12 @@ impl Cx {
                 if !cx.is_function(a) {
                     return Err("Expected a compiled function as timer callback".into());
                 }
+                if name == "queueMicrotask" {
+                    return cx.enqueue(a, vec![]);
+                }
                 let raf = name == "requestAnimationFrame";
                 let ms = if raf {
                     16
-                } else if name == "queueMicrotask" {
-                    0
                 } else {
                     cx.number(arg(args, 1)) as u64
                 };

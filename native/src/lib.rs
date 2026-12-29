@@ -12,6 +12,7 @@ mod hooks;
 mod images;
 mod methods;
 mod mount;
+mod promises;
 mod refs;
 pub mod styles;
 mod tree;
