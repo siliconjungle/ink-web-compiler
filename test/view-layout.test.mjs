@@ -1,0 +1,179 @@
+// These are small, original standards probes. docs/layout-tests.md lists
+// the relevant specifications, related WPT cases and browser comparison.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {compileView, renderView} from '../view.mjs';
+import {createRequire} from 'node:module';
+import {after, before, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {inflateSync} from 'node:zlib';
+
+const enabled = process.env.INK_WEB_RUST_TEST === '1' || process.env.INK_WEB_CHROMIUM === '1';
+const compare = process.env.INK_WEB_CHROMIUM === '1';
+let browser;
+before(async () => {
+  if (!compare) return;
+  // Playwright is optional. An explicit request for Chromium must run it.
+  const {chromium} = createRequire(import.meta.url)('playwright');
+  browser = await chromium.launch({headless: true});
+  console.log('Layout reference · Chromium ' + browser.version());
+});
+after(async () => browser?.close());
+
+// The two screenshot writers produce 8-bit, non-interlaced RGB(A) PNGs.
+// Reconstruct scanlines with Node's inflater so colour checks work even
+// on native-only installations without a browser or image dependencies.
+function paeth(a, b, c) {
+  const x = Math.abs(b - c), y = Math.abs(a - c), z = Math.abs(a + b - 2 * c);
+  return x <= y && x <= z ? a : y <= z ? b : c;
+}
+function samples(png, width, height, scale, points, lines = []) {
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR');
+  assert.equal(png.readUInt32BE(16), width * scale, 'backing width');
+  assert.equal(png.readUInt32BE(20), height * scale, 'backing height');
+  assert.equal(png[24], 8);
+  assert.ok(png[25] === 2 || png[25] === 6);
+  assert.equal(png[28], 0);
+  const channels = png[25] === 6 ? 4 : 3, stride = 1 + width * scale * channels;
+  const chunks = [];
+  for (let i = 8; i < png.length;) {
+    const length = png.readUInt32BE(i);
+    if (png.toString('ascii', i + 4, i + 8) === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + length));
+    i += 12 + length;
+  }
+  const size = height * scale * stride;
+  const bytes = inflateSync(Buffer.concat(chunks), {maxOutputLength: size});
+  assert.equal(bytes.length, size);
+  for (let row = 0; row < size; row += stride) {
+    const filter = bytes[row];
+    assert.ok(filter <= 4);
+    if (!filter) continue;
+    for (let i = row + 1; i < row + stride; i++) {
+      const left = i > row + channels ? bytes[i - channels] : 0;
+      const up = row ? bytes[i - stride] : 0;
+      const corner = row && i > row + channels ? bytes[i - stride - channels] : 0;
+      bytes[i] += filter === 1 ? left : filter === 2 ? up :
+        filter === 3 ? (left + up) >>> 1 : paeth(left, up, corner);
+    }
+  }
+  const offset = (x, y) => Math.floor((y + .5) * scale) * stride + 1 + Math.floor((x + .5) * scale) * channels;
+  // Require actual ink in each line box without baking a system font or
+  // platform-specific antialiasing into the expected frame.
+  for (const [start, end] of lines) {
+    let darkPixels = 0;
+    for (let y = start + 3; y < end - 3; y++) {
+      for (let x = 0; x < 120; x++) {
+        const pixel = offset(x, y);
+        if (bytes[pixel] < 128 && bytes[pixel + 1] < 128 && bytes[pixel + 2] < 128) darkPixels++;
+      }
+    }
+    assert.ok(darkPixels > 10, 'missing text between y=' + start + ' and y=' + end);
+  }
+  return points.map(([x, y]) => {
+    const pixel = offset(x, y);
+    if (channels === 4) assert.equal(bytes[pixel + 3], 255, 'transparent sample at ' + [x, y]);
+    return [x, y, bytes.toString('hex', pixel, pixel + 3)];
+  });
+}
+
+const cases = [
+  {
+    title: 'flex growth, grid gaps and spanning tracks', file: 'tracks',
+    boxes: {
+      '#row': [0, 0, 364, 92], '#fixed': [14, 32, 32, 28], '#one': [54, 26, 96, 40],
+      '#two': [158, 14, 192, 64], '#table': [0, 92, 344, 72], '#rail': [0, 92, 56, 72],
+      '#title': [68, 92, 276, 22], '#left': [68, 120, 88, 44], '#right': [168, 120, 176, 44],
+    },
+    points: [[18, 42, '256f58'], [100, 38, 'f7b425'], [160, 18, 'b94d38'],
+      [12, 155, '35515d'], [310, 98, '2f6f76'], [88, 128, '5379e2'], [230, 155, '563a84']],
+  },
+  {
+    title: 'cascade layers, inherited variables and var() fallback', file: 'cascade',
+    boxes: {'#tile': [13, 13, 160, 56], '#chip': [17, 17, 76, 24]},
+    points: [[15, 20, '92c456'], [22, 21, 'fbda33'], [105, 43, '3a7286']],
+  },
+  {
+    title: 'preserved segment breaks and explicit line height', file: 'lines',
+    boxes: {'#verse': [0, 0, 240, 72, 'Ink\nand\nwater'], '#break': [0, 72, 240, 40, 'Line oneLine two'],
+      '#rule': [0, 112, 240, 8]},
+    lines: [[0, 24], [24, 48], [48, 72], [72, 92], [92, 112]],
+    points: [[18, 115, '274179']],
+  },
+  {
+    title: 'overflow clips paint while the SVG viewBox stays centred', file: 'paint',
+    boxes: {'#cut': [0, 0, 112, 58], '#spill': [84, 16, 64, 52], '#mark': [0, 58, 180, 80]},
+    points: [[10, 10, '30796d'], [95, 36, 'ee592b'], [110, 33, '182744'], [120, 36, 'f1efe1'],
+      [44, 98, '6a3981'], [56, 64, '08a378'], [125, 131, '08a378'], [138, 98, '6a3981']],
+  },
+  {
+    title: 'wide light viewport', file: 'viewport', width: 640,
+    boxes: {'#meter': [12, 12, 296, 40]}, points: [[40, 40, '2f7634'], [42, 60, 'ffffff']],
+  },
+  {
+    title: 'live resize reaches the inclusive max-width breakpoint', file: 'viewport', width: 640, resize: 400,
+    boxes: {'#meter': [12, 12, 300, 40]}, points: [[310, 40, '2f7634'], [318, 40, 'ffffff']],
+  },
+  {
+    title: 'dark colour preference changes the rule and fill', file: 'viewport', width: 640, dark: true,
+    boxes: {'#meter': [12, 12, 296, 60]}, points: [[40, 60, '4c79f5']],
+  },
+  {
+    title: 'device scaling keeps layout and media dimensions in CSS pixels', file: 'viewport',
+    width: 400, dark: true, scale: 2,
+    boxes: {'#meter': [12, 12, 300, 60]}, points: [[310, 65, '4c79f5'], [320, 65, 'ffffff']],
+  },
+];
+
+async function chromiumFrame(filename, selectors, {width, height, resize, scale, dark}) {
+  const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: scale,
+    colorScheme: dark ? 'dark' : 'light'});
+  try {
+    await page.setContent(readFileSync(filename, 'utf8'));
+    if (resize) await page.setViewportSize({width: resize, height});
+    const elements = await page.evaluate(async names => {
+      await document.fonts.ready;
+      return Object.fromEntries(names.map(name => [name, Array.from(document.querySelectorAll(name), node => {
+        const {x, y, width, height} = node.getBoundingClientRect();
+        return {x, y, width, height, text: node.textContent};
+      })]));
+    }, selectors);
+    return {elements, png: await page.screenshot()};
+  } finally {
+    await page.close();
+  }
+}
+
+for (const spec of cases) {
+  test('native layout · ' + spec.title, {skip: !enabled && 'Set INK_WEB_RUST_TEST=1 to compile and run these fixtures'}, async () => {
+    const screen = {width: 420, height: 200, scale: 1, dark: false, ...spec};
+    const {width, height, scale, dark, resize, file, boxes, points} = screen;
+    const finalWidth = resize ?? width;
+    const filename = fileURLToPath(new URL('./layout-fixtures/' + file + '.html', import.meta.url));
+    const selectors = Object.keys(boxes);
+    const {report, png} = renderView(compileView(filename), {
+      width, height, scale, dark, inspect: selectors,
+      actions: resize ? [{type: 'resize', width: resize, height}] : [],
+    });
+    assert.equal(report.format, 'ink-web-frame-v1');
+    assert.equal(report.width, finalWidth * scale);
+    assert.equal(report.height, height * scale);
+    assert.deepEqual(report.viewport, {width: finalWidth, height, scale, dark});
+    function measure({elements, png}) {
+      const rects = {};
+      for (const selector of selectors) {
+        assert.equal(elements[selector]?.length, 1, 'exactly one ' + selector);
+        const [{x, y, width, height, text}] = elements[selector];
+        rects[selector] = [x, y, width, height];
+        if (boxes[selector].length === 5) rects[selector].push(text);
+      }
+      return {boxes: rects, points: samples(png, finalWidth, height, scale, points, spec.lines)};
+    }
+    const native = measure({elements: report.elements, png});
+    assert.deepEqual(native, {boxes, points}, 'native vs expected layout and solid colours');
+    if (browser) {
+      const chromium = measure(await chromiumFrame(filename, selectors, screen));
+      assert.deepEqual(native, chromium, 'native vs Chromium layout and solid colours');
+    }
+  });
+}

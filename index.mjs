@@ -30,3 +30,4 @@ export function lower(unit, target) {
   if (!outputs[target]) throw new WebDiagnostic('output', 'Unknown source output format');
   return outputs[target](unit);
 }
+export {compileView, buildView, compileStyles, compileInline, checkViewTypes, renderView, openView, exportRustView} from './view.mjs';

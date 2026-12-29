@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Flexible space and grid tracks</title>
+<style>
+  body { margin: 0 }
+  #row {
+    display: flex; align-items: center; gap: 8px;
+    box-sizing: border-box; width: 364px; height: 92px;
+    border: 2px solid #242543; padding: 12px;
+  }
+  #fixed { flex: 0 0 32px; height: 28px; background: #256f58 }
+  #one { flex: 1 0 0; height: 40px; background: #f7b425 }
+  #two { flex: 2 0 0; align-self: stretch; background: #b94d38 }
+  #table {
+    display: grid; width: 344px;
+    grid-template-columns: 56px 1fr 2fr; grid-template-rows: 22px 44px;
+    gap: 6px 12px;
+  }
+  #rail { grid-row: 1 / 3; background: #35515d }
+  #title { grid-column: 2 / 4; background: #2f6f76 }
+  #left { background: #5379e2 }
+  #right { background: #563a84 }
+</style>
+<div id="row"><div id="fixed"></div><div id="one"></div><div id="two"></div></div>
+<div id="table"><div id="rail"></div><div id="title"></div><div id="left"></div><div id="right"></div></div>

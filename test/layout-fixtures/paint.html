@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Overflow clipping and SVG viewport alignment</title>
+<style>
+  body { margin: 0; background: #f1efe1 }
+  #cut {
+    position: relative; overflow: hidden;
+    width: 104px; height: 50px; border: 4px solid #182744; background: #30796d;
+  }
+  #spill { position: absolute; left: 80px; top: 12px; width: 64px; height: 52px; background: #ee592b }
+  #mark { display: block; background: #6a3981 }
+</style>
+<div id="cut"><div id="spill"></div></div>
+<svg id="mark" width="180" height="80" viewBox="0 0 40 40" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+  <rect width="40" height="40" fill="#08a378"/>
+</svg>

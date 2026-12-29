@@ -1,0 +1,87 @@
+# Native layout and paint checks
+
+Run the checks from the compiler package directory with Cargo on your path.
+
+```sh
+INK_WEB_RUST_TEST=1 node --test test/view-layout.test.mjs
+```
+
+The compiler reads each fixture once, generates a Rust project and links a
+native executable. The test launches it with explicit viewport settings,
+then inspects the resulting boxes and PNG. Set `CARGO_TARGET_DIR` to reuse a
+cache outside the checkout. Compilation failures and unreadable frames fail
+the run.
+
+For a second rendering of each fixture, use an environment where Node can
+resolve Playwright and its Chromium browser is installed.
+
+```sh
+INK_WEB_CHROMIUM=1 node --test test/view-layout.test.mjs
+```
+
+This mode also checks Chromium's `getBoundingClientRect()`, text and screenshot
+against native output at the same viewport, scale and colour preference. It
+prints the browser version and fails if Chromium is requested but unavailable.
+Both modes use local files and remove temporary screenshots. Chromium runs
+only in the reference comparison.
+
+## Coverage
+
+[Eight cases](../test/view-layout.test.mjs) use five original HTML fixtures.
+Expected coordinates come from the dimensions below. The linked Web Platform
+Tests (WPT) cover related behaviours and provide examples for further testing.
+This suite runs its own fixtures independently of the upstream WPT harness.
+
+* [Tracks](../test/layout-fixtures/tracks.html) checks [flex growth](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths)
+  and [flexible grid tracks](https://www.w3.org/TR/css-grid-1/#algo-find-fr-size).
+  Borders, padding, gaps and a fixed item leave 288 px for flex growth in a
+  1∶2 ratio, giving 96 and 192 px. Grid gaps and a 56 px rail leave 264 px for
+  tracks of 88 and 176 px. The spanning title includes the 12 px gap. See
+  [WPT flex growth][wpt-grow] and [grid free space][wpt-grid].
+* [Cascade](../test/layout-fixtures/cascade.html) exercises
+  [layer order](https://www.w3.org/TR/css-cascade-5/#layer-order) and [custom properties](https://www.w3.org/TR/css-variables-1/#using-variables).
+  The later normal layer supplies 148 px even with lower specificity. An
+  inherited 12 px adds to it. A missing variable falls back to 56 px. The
+  earliest important layer wins for fill and border, leaving a 152 px content
+  box whose half-width child is 76 px. See [WPT important layers][wpt-layers]
+  and [variable inheritance][wpt-variables].
+* [Lines](../test/layout-fixtures/lines.html) checks
+  [preserved whitespace](https://www.w3.org/TR/css-text-3/#valdef-white-space-pre) and [line boxes](https://www.w3.org/TR/CSS22/visudet.html#line-height).
+  Three 24 px lines and two 20 px lines place the final rule at y = 112.
+  The test checks text content and visible dark pixels inside each line,
+  allowing differences in font outlines. See [WPT preserved spaces][wpt-pre]
+  and [line breaks][wpt-br].
+* [Paint](../test/layout-fixtures/paint.html) checks [overflow clipping](https://www.w3.org/TR/css-overflow-3/#valdef-overflow-hidden)
+  and [SVG alignment](https://www.w3.org/TR/SVG2/coords.html#PreserveAspectRatioAttribute).
+  An absolutely positioned box reaches x = 148, but its paint stops at the
+  padding edge at x = 108. The 40 × 40 SVG viewBox fits in a 180 × 80
+  viewport as a centred 80 × 80 square with two 50 px margins. See
+  [WPT clipped absolute positioning][wpt-clipping] and [SVG meet sizing][wpt-svg].
+* [Viewport](../test/layout-fixtures/viewport.html) checks [viewport units](https://www.w3.org/TR/css-values-4/#viewport-relative-lengths),
+  [width queries](https://www.w3.org/TR/mediaqueries-4/#width) and [colour preference](https://www.w3.org/TR/mediaqueries-5/#prefers-color-scheme).
+  A 640 × 200 viewport gives a 296 × 40 box. Resizing to exactly 400 px
+  activates the inclusive breakpoint and changes the width to 300 px. Dark
+  mode changes the fill and sets the height to 60 px. At device scale 2 a
+  400 × 200 CSS viewport produces an 800 × 400 PNG. See [WPT resizing][wpt-resize]
+  and [colour scheme queries][wpt-preference].
+
+## Limits
+
+These cases compare 21 rectangles and 26 opaque colour samples exactly.
+They also check both text values and ink in five line boxes. They do not
+measure fractional layout, individual glyph positions or whole-frame similarity.
+During comparison with Chromium 151.0.7922.34 an unstyled canvas in dark mode
+was white in the native renderer and `#121212` in Chromium. The viewport fixture
+sets a white canvas explicitly to isolate authored media rules from browser
+defaults.
+
+[wpt-grow]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-flexbox/flex-grow-001.xht
+[wpt-grid]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-grid/grid-flexible-track-free-space-distribution.html
+[wpt-layers]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-cascade/layer-important.html
+[wpt-variables]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-variables/variable-reference-01.html
+[wpt-br]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-inline/br-line-height.html
+[wpt-pre]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/css-text/white-space/white-space-pre-051.html
+[wpt-clipping]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/CSS2/positioning/abspos-overflow-004.xht
+[wpt-svg]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/svg/embedded/image-preserveaspectratio-meet-svg-viewbox-only.html
+[wpt-resize]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/mediaqueries/media-query-matches-in-iframe.html
+[wpt-preference]: https://github.com/web-platform-tests/wpt/blob/9aa0ce30538b3ceae3d8a9e85ed319fcfc159f7b/css/mediaqueries/prefers-color-scheme.html

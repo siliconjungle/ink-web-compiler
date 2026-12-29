@@ -1,0 +1,169 @@
+// The source and CSS grammar stay in the compiler. Rust receives selectors,
+// conditions and actual specified-value constructors, never CSS source.
+import {raise} from '@ink/raising-css';
+import {raiseStyles} from './styles/syntax.mjs';
+export {raiseStyles};
+import {ident, lexer} from 'css-tree';
+import {fontFace} from './styles/resources.mjs';
+import {Variables, scopeList} from './styles/variables.mjs';
+import {vector, location, quote, float, id} from './styles/common.mjs';
+import {compileSelectors} from './styles/selectors.mjs';
+import {media, mediaRule} from './styles/media.mjs';
+import {activeRules} from './styles/supports.mjs';
+import {radialShapeGrammar} from './styles/shapes.mjs';
+
+class Compiler extends Variables {
+  declarations(nodes, context, keyframes = false) {
+    const groups = [];
+    for (const node of nodes) {
+      this.current = node;
+      if (node.type === 'Comment') continue;
+      this.check(node.type === 'Declaration', node,'Expected a CSS declaration');
+      if (node.property.startsWith('--') || (node.important && keyframes)) continue;
+      const property = ident.decode(node.property).toLowerCase();
+      this.check(node.value.type === 'Value' && typeof node.important === 'boolean',node,'Invalid CSS declaration');
+      for (const {tokens, guards, media} of this.substitute(node.value.children,context)) {
+        // Stylo exposes separate mask axes. The grammar package defines
+        // their identical syntax only for background-position-x/-y.
+        const syntax = /^mask-position-[xy]$/.test(property) ? property.replace('mask','background') : property;
+        const result = lexer.matchProperty(syntax,{type:'Value',children:tokens});
+        // css-tree's SVG alignment-baseline grammar predates the two CSS
+        // Inline keywords implemented by Stylo. Validate them explicitly.
+        const inlineBaseline = property === 'alignment-baseline' && tokens.length === 1 &&
+          ['text-top','text-bottom'].includes(id(tokens[0]));
+        if (result.error && !inlineBaseline && !(property==='clip-path' && radialShapeGrammar(tokens))) {
+          this.error(node,'Invalid or unknown CSS declaration for ' + property,'css-native-value');
+        }
+        const statement = this.expand(property, tokens, node.important);
+        this.budget(node,Math.ceil(statement.length/16));
+        this.count.declarations++;
+        const last = groups.at(-1);
+        if (!last || guards.length || media.length || last.guards.length || last.media.length) {
+          groups.push({guards,media,statements:[statement]});
+        } else last.statements.push(statement);
+      }
+    }
+    return groups;
+  }
+
+  simpleDeclarations(nodes, keyframes = false) {
+    const groups = this.declarations(nodes,undefined,keyframes);
+    if (groups.some(g => g.media.length || g.guards.length)) this.error(nodes[0],'Conditional values need a stylesheet rule');
+    return block(groups.flatMap(g => g.statements));
+  }
+
+  atRule(node, parent) {
+    const type = node.name.toLowerCase();
+    const args = node.prelude?.children ?? [];
+    const children = node.block?.children;
+    if (type === 'font-face') return fontFace(this,node,parent);
+    if (type === 'media') {
+      this.check(children && args.length === 1 && args[0].type === 'MediaQueryList',node,'Expected a media query and block');
+      this.count.conditions++;
+      return mediaRule([media(this, args[0])],this.rules(children,parent));
+    }
+    if (type === 'layer') {
+      if (parent) this.error(node,'@layer cannot appear inside a style rule');
+      const names = (args[0]?.children ?? []).map(layer => {
+        this.check(layer.type === 'Layer',layer,'Expected a layer name');
+        return 'css::layer(&[' + layer.name.split('.').map(n => quote(ident.decode(n))).join(', ') + '])';
+      });
+      if (!children) {
+        this.check(names.length,node,'@layer statement needs names');
+        return 'css::Rule::Order(' + vector(names) + ', ' + location(node) + ')';
+      }
+      this.check(names.length <= 1,node,'Expected a single block layer name');
+      return 'css::Rule::Layer(' + (names.length ? 'Some('+names[0]+')' : 'None') + ', ' + this.rules(children) + ', ' + location(node) + ')';
+    }
+    if (type === 'keyframes') {
+      this.check(!parent && children && args.length === 1 && ['Identifier','String'].includes(args[0].type),node,'Expected a keyframes name');
+      const name = args[0].type === 'String' ? args[0].value : ident.decode(args[0].name);
+      const frames = children.filter(n => n.type !== 'Comment').map(frame => {
+        this.check(frame.type === 'Rule' && frame.prelude.type === 'SelectorList',frame,'Invalid keyframe selector');
+        const offsets = frame.prelude.children.map(sel => {
+          const [offset] = sel.children;
+          this.check(sel.children.length === 1,sel,'Expected a keyframe percentage');
+          if (offset.type === 'Percentage') return float(this.number(offset,0,100)/100);
+          if (offset.type === 'TypeSelector' && ['from','to'].includes(offset.name.toLowerCase())) return float(offset.name.toLowerCase() === 'to' ? 1 : 0);
+          this.error(sel,'Expected from, to or a keyframe percentage');
+        });
+        return '(' + vector(offsets) + ', ' + this.simpleDeclarations(frame.block.children,true) + ', ' + location(frame) + ')';
+      });
+      return 'css::Rule::Keyframes(' + quote(name) + ', ' + vector(frames) + ', ' + location(node) + ')';
+    }
+    this.error(node, 'Unsupported CSS at-rule @' + type);
+  }
+
+  rules(nodes, parent = null, nested = false) {
+    const rules = [];
+    let pending = [];
+    const flush = () => {
+      if (!pending.length) return;
+      this.check(parent,pending[0],'Declaration outside a rule');
+      for (const group of this.declarations(pending,parent.scope)) {
+        let selectors = parent.selectors;
+        if (group.guards.length) {
+          const list = {...parent.list,children:parent.list.children.map(sel => {
+            const children = [...sel.children], last = children.at(-1);
+            const pseudo = last?.type === 'PseudoElementSelector' || last?.type === 'PseudoClassSelector' &&
+              ['before','after'].includes(last.name.toLowerCase());
+            const guards = group.guards.map(guard=>({type:'PseudoClassSelector',name:'where',children:[guard]}));
+            children.splice(children.length-Number(pseudo),0,...guards);
+            return {...sel,children};
+          })};
+          selectors = compileSelectors(this,list,parent.outer);
+        }
+        let rule = 'css::Rule::Style(' + selectors + ', ' + block(group.statements) + ', ' + location(parent.node) + ')';
+        if (group.media.length) {
+          this.count.conditions++;
+          rule = mediaRule(group.media,vector([rule]));
+        }
+        this.count.rules++;
+        this.budget(parent.node,Math.ceil(rule.length/64));
+        rules.push(rule);
+      }
+      pending = [];
+    };
+    for (const node of nodes) {
+      if (node.type === 'Comment') continue;
+      if (node.type === 'Declaration') { pending.push(node); continue; }
+      flush();
+      if (node.type === 'Atrule') rules.push(this.atRule(node,parent));
+      else if (node.type === 'Rule') {
+        const selectors = compileSelectors(this, node.prelude,parent?.selectors);
+        this.check(!parent?.pseudo,node,'Cannot nest a selector under a pseudo-element');
+        const pseudo = node.prelude.children.some(sel => sel.children.some(n => n.type === 'PseudoElementSelector' ||
+          n.type === 'PseudoClassSelector' && ['before','after'].includes(n.name.toLowerCase())));
+        rules.push(...this.rules(node.block.children,{selectors,list:node.prelude,scope:scopeList(this,node.prelude,parent),node,outer:parent?.selectors,pseudo},true));
+      } else this.error(node,'Unexpected stylesheet item ' + node.type);
+    }
+    flush();
+    return nested ? rules : vector(rules);
+  }
+}
+
+function block(statements) {
+  return statements.length ? '{ let mut out = Vec::new();\n' + statements.join('\n') + '\nout }' : 'vec![]';
+}
+
+export function compileStyles(source, {filename = '<style>'} = {}) {
+  const unit = raiseStyles(source,{filename});
+  const compiler = new Compiler(unit);
+  const rules = activeRules(compiler,unit.tree.children);
+  compiler.collect(rules);
+  return compiler.result('css::Sheet(' + compiler.rules(rules) + ')');
+}
+
+export function compileInline(source, {filename = '<style attribute>'} = {}) {
+  return declarations(source,filename);
+}
+
+// Bindings are internal compiler slot indexes. Never accept code fragments
+// from declarations or perform string replacements on emitted Rust.
+export function declarations(source,filename,holes) {
+  const unit = raise(source,{filename,context:'declarationList'});
+  const compiler = new Compiler(unit);
+  compiler.holes = holes;
+  compiler.collect(unit.tree.children);
+  return compiler.result(compiler.simpleDeclarations(unit.tree.children));
+}

@@ -1,12 +1,41 @@
-# Ink web compiler integration
+# Ink web compiler
 
-Independent HTML, CSS, JavaScript, TypeScript, JSX and TSX source packages,
-HTML/CSS/JSX/TSX source emitters, and checked Ink admission and compilation.
-This is a developing stack. Source capture and source-format output do not imply
-that arbitrary web applications execute. CSS cascade/layout/painting, complete
-browser APIs and unmodified React/Three.js applications remain unfinished.
+Compile a JSX, TSX or HTML view and its CSS to a standalone Rust application.
+The build emits Rust functions for components, state updates and input handlers,
+native node constructors for markup, and typed Stylo rules for styles. The
+executable draws a desktop window or a PNG. It runs without Node, a JavaScript
+engine, a browser or a WebView.
 
-Supply an Ink compiler executable explicitly:
+## Run the trail guide
+
+Install Node 22 or newer, Git and Rust with Cargo. In this checkout run
+
+```sh
+npm ci --ignore-scripts
+node cli.mjs check-view examples/atlas/App.tsx
+node cli.mjs open examples/atlas/App.tsx --title Waymark --width 1180 --height 820
+```
+
+To keep an independent Cargo project, use a fresh output directory.
+
+```sh
+node cli.mjs build examples/atlas/App.tsx --title Waymark --mode view --target rust -o waymark
+cd waymark
+cargo build --locked --release
+./target/release/ink-view --width 1180 --height 820 -o guide.png --inspect '#trail'
+```
+
+See [native views](docs/native-views.md) for JSX configuration, the Rust
+output, HTML, input replay, API examples and current limits. See
+[compiled CSS](docs/compiled-styles.md) for the supported grammar and paint
+behavior. The native target implements a growing subset of the web platform.
+Build and run trusted source projects only.
+
+## Other Ink targets
+
+The package also captures and re-emits source and supports the scalar, typed
+and machine code paths through an external Ink executable. Pass its path to
+`checkInk` explicitly.
 
 ```js
 import {raise, checkInk, compileInk} from '@ink/web-compiler';
@@ -25,10 +54,10 @@ const result = compileInk(admitted, {target: 'javascript'});
 `scalar` is a closed numeric/Boolean subset. The default `machine` mode uses
 ordinary Ink libraries for a larger strict synchronous JavaScript subset.
 `loadProject` and `checkProjectInk` handle supported static module graphs.
-TypeScript/JSX/TSX use captured isolated transformations; full project type
-checking and automatic JSX runtimes remain open. Existing generic Ink lowerings
-emit JavaScript or Rust. Wasm acceptance is separately validated through
-Rust-generated Wasm; this API does not supply a browser or native window host.
+The machine path supports [linked JSX runtimes](docs/linked-jsx.md). Use
+`compileView` for project type checking and native UI code generation.
+Generic Ink lowerings emit JavaScript or Rust. Wasm acceptance has a separate
+validation path through Rust-generated Wasm.
 
 Explicit `libraryCalls: true` or `libraryGlobals: ['name']` options enable a
 resumable ordinary-library call protocol for machine/project admission. These
@@ -43,8 +72,9 @@ the ordinary matcher admission estimate. Full stylesheet units use
 `mode: 'stylesheet-candidates'`, with `stylesheetNamespaces` and
 `stylesheetBudget`. The CLI accepts the same mode names. Stylesheet candidates
 preserve raw declarations and layer metadata; property validity, shorthand
-expansion and computed-value resolution remain separate unfinished stages.
-These modes supply ordinary Ink data/functions for embeddings, not a UI host.
+expansion and computed-value resolution are outside the candidate mode.
+These functions supply ordinary Ink data for embeddings. The native view
+target has its own CSS lowering and rendering path.
 
 `raise(source, {dialect: 'css', context: 'componentValues'})` captures lexical
 component data for `mode: 'component-values'`. `mode: 'custom-properties'` takes
@@ -55,7 +85,7 @@ parent values, with explicit current/legacy profiles and limits. The CLI uses
 the same mode names; `--inline-style PATH` supplies its separate declaration
 list. These functions require an Ink embedding to supply the tree/environment.
 Registered properties, complete CSS grammar/recovery, general longhand/shorthand grammar,
-ordinary computed styles and layout/painting remain open.
+ordinary computed styles and painting are outside this embedding mode.
 
 The same operations are available directly as `raiseComponentValues`,
 `emitComponentValuesInk` and `emitCustomPropertiesInk`. `lower(unit, 'css')`

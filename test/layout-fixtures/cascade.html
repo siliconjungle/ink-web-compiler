@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layer order and inherited custom properties</title>
+<style>
+  @layer base, app;
+  @layer base {
+    #tile { --span: 110px; border-width: 4px !important; background: #3a7286 !important }
+  }
+  @layer app {
+    .tile { --span: 148px; border-width: 1px !important; background: #ff5588 !important }
+  }
+  :root { --space: 13px; --add: 12px }
+  body { margin: 0 }
+  main { padding: var(--space) }
+  #tile {
+    box-sizing: border-box;
+    width: calc(var(--span) + var(--add)); height: var(--unused, 56px);
+    border-style: solid; border-color: #92c456; background: #ff0055 !important;
+  }
+  #chip { width: 50%; height: 24px; background: #fbda33 }
+</style>
+<main><div id="tile" class="tile"><div id="chip"></div></div></main>

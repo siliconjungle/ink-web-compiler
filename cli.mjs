@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 import {readFileSync, writeFileSync, mkdirSync, existsSync} from 'node:fs';
 import path from 'node:path';
+import {viewCommand, viewUsage} from './view/cli.mjs';
 import {raise, lower, emitTypedInk, emitScalarInk, emitSemanticInk, emitDocumentInk, emitSelectorInk, emitStylesheetCandidatesInk, emitComponentValuesInk, emitUnicodeRangesInk, emitCustomPropertiesInk, emitMathInk, emitProjectInk, checkInk, checkProjectInk, compileInk, loadProject} from './index.mjs';
 const args = process.argv.slice(2), command = args.shift(), file = args.shift();
 const option = name => {const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1];};
-const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--timeout-ms MILLISECONDS] [--mode machine|scalar|typed|document|selector|stylesheet-candidates|component-values|unicode-range|custom-properties|math] [--signatures FILE] [--percentage-basis length|angle|time|frequency|resolution|flex|percent] [--inline-style PATH] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME]';
+const usage = 'Usage: ink-web raise|emit|ink-source|check-ink|build|project INPUT [--project] [--conditions import,browser] [--dialect DIALECT] [-o OUTPUT] [--target html|css|jsx|tsx|javascript|rust] [--compiler PATH] [--timeout-ms MILLISECONDS] [--mode machine|scalar|typed|document|selector|stylesheet-candidates|component-values|unicode-range|custom-properties|math] [--signatures FILE] [--percentage-basis length|angle|time|frequency|resolution|flex|percent] [--inline-style PATH] [--intrinsics-profile ecma-initial|web-strict] [--library-calls] [--library-globals NAMES] [--jsx-factory NAME] [--jsx-fragment NAME] [--jsx-runtime automatic|automatic-dev|classic] [--jsx-import-source PACKAGE]\n\n' + viewUsage;
 if (command === '--help' || command === 'help') {process.stdout.write(usage + '\n');process.exit(0);}
-try {
+async function main() {
+  if (['check-view','rust-source','render','open'].includes(command) || (command === 'build' && (option('--mode') === 'view' || args.includes('--mode=view')))) {
+    const result = await viewCommand(command, file, args);
+    if (result) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+    return;
+  }
   if (!file || !['raise', 'emit', 'ink-source', 'check-ink', 'build', 'project'].includes(command)) throw Error(usage);
   const timeoutValue=option('--timeout-ms');let timeoutMs;
   if(args.includes('--timeout-ms')){
@@ -44,7 +50,16 @@ try {
   const conditions=option('--conditions');
   if(args.includes('--conditions')&&(!conditions||conditions.startsWith('--')||conditions.split(',').some(c=>!c)))throw Error('--conditions requires a comma-separated list');
   if(conditions&&!(linked||command==='project'))throw Error('--conditions requires project capture or --project');
-  const capture=()=>loadProject(file,conditions?{conditions:conditions.split(',')}:{});
+  for (const flag of ['--jsx-runtime','--jsx-import-source']) {
+    if (!args.includes(flag)) continue;
+    if (!option(flag) || option(flag).startsWith('-')) throw Error(flag+' requires a value');
+    if (!linked && command !== 'project') throw Error(flag+' requires project capture or --project');
+  }
+  const capture=()=>loadProject(file,{
+    ...(conditions ? {conditions:conditions.split(',')} : {}),
+    jsxRuntime:option('--jsx-runtime'), jsxImportSource:option('--jsx-import-source'),
+    jsxFactory:semantics.jsxFactory, jsxFragmentFactory:semantics.jsxFragmentFactory,
+  });
   if(linked&&(!['ink-source','check-ink','build'].includes(command)||mode!=='machine'))throw Error('--project requires ink-source/check-ink/build in machine mode');
   const inferred = {'.ts':'typescript','.mts':'typescript','.cts':'typescript','.jsx':'jsx','.tsx':'tsx','.html':'html','.css':'css'}[path.extname(file)] ?? 'javascript';
   const unit = command === 'project' ? null : linked?capture():raise(readFileSync(file, 'utf8'), {filename: file, dialect: option('--dialect') ?? inferred,...(mode==='math'?{context:'math',percentageBasis}:mode==='selector'?{context:'selectorList'}:mode==='unicode-range'?{context:'unicodeRange'}:mode==='component-values'?{context:'componentValues'}:{})});
@@ -73,7 +88,8 @@ try {
     process.stdout.write(result); process.exit(0);
   }
   if (option('-o')) writeFileSync(option('-o'), result); else process.stdout.write(result);
-} catch (error) {
+}
+try { await main(); } catch (error) {
   process.stderr.write(JSON.stringify(error.toJSON?.() ?? {message: error.message}) + '\n');
   process.exitCode = 1;
 }

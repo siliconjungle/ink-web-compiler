@@ -1,0 +1,114 @@
+# Compiled CSS
+
+`view/styles.mjs` converts raised CSS into Rust expressions for the native view host. The compiler uses `@ink/raising-css` for source locations and identity, then checks declaration grammars with CSS Tree. Generated expressions construct Stylo specified values and selector components. The source stylesheet, selector strings and declaration strings stay out of the generated view.
+
+## Compiler entry points
+
+```js
+import {compileStyles, compileInline} from './view/styles.mjs';
+
+const sheet = compileStyles(
+  ':root { --unit: 8px } .row { display: flex; gap: var(--unit) }',
+  {filename: 'row.css'}
+);
+const inline = compileInline('width: 50vw; color: #123456', {filename: 'row style'});
+```
+
+Each result provides `rust`, `identity`, `source_sha256`, `rules`, `selectors`, `declarations` and `conditions`. The counts include generated variants of conditional values. A view imports `ink_web_render::styles as css` and constructs a `css::Sheet` and a vector of `css::Declarations` at initialization. Compile stylesheet imports together in cascade order to make custom properties visible across files. Compile static inline attributes separately.
+
+`css::attach(&mut doc, owner, &sheet)` builds the author rules under the document's shared style lock. Blitz creates an empty sheet to supply the owner, origin and URL. The compiler's typed rules populate that sheet, then Blitz registers it through `add_stylesheet_for_node`. The owner must be an element without a separate media attribute. A matching media condition belongs in the compiled sheet. Reattaching with the same owner replaces its previous sheet. Use `css::inline(&mut doc, id, &decls)` to install a typed style block with inline precedence.
+
+Applications should reattach conditional sheets on changes to logical viewport size, scale or color scheme. Media conditions compile to Rust predicates over these inputs. The default size for media-query `em` and `rem` units is 16 CSS pixels. Stylo handles live selector matching, cascading, transitions, keyframes and ordinary property units.
+
+## Reactive JSX styles
+
+The JSX emitter uses `compileDynamic` in `view/styles/dynamic.mjs` for supported object literals. For example, the following style turns the number `width`, the interpolation `x` and the color choice into typed declarations.
+
+```tsx
+<div style={{
+  width,
+  opacity: active ? 1 : 0.5,
+  backgroundColor: active ? "#136acc" : "#ad3825",
+  transform: `translateX(${x}px)`
+}} />
+```
+
+The compiler joins the validated source expression to its TypeScript project by source text, node kind and offsets. It accepts conditional branches, finite string literal types and numeric inputs, including complete numeric tokens embedded in supported template literals. Fields evaluate once in source order. The numeric inputs are bound by source position and never inserted into a CSS string. Invalid numbers drop their entire declaration, including any shorthand resets. Repeated values compare by declaration content.
+
+Custom properties declared and consumed inside the same style object can supply numbers to `calc()` and other supported values. This path does not propagate script-defined variable bindings into arbitrary external rules.
+
+The compiler chooses the following paths for JSX style objects.
+
+| Input | Runtime behavior |
+| --- | --- |
+| Literal declarations, conditional arms, finite string props such as `"red" \| "blue"`, supported numeric expressions | Use typed declarations. Select only the active branch. |
+| One open-ended string longhand with independent typed siblings, such as `{color: props.textColor, width: size}` where `textColor` is `string` | Bind the known properties directly. Apply only the string longhand with the host's CSSOM property setter, because its syntax is unknown until the program runs. |
+| Object spreads, computed keys, multiple open-ended strings or opaque shorthands | Use the host's existing dynamic property-object path. The compiler cannot establish the exact keys, values or safe CSSOM update order. |
+| Potential overlap between a string longhand and a typed declaration, including aliases, physical and logical counterparts, or local custom property bindings | Keep the property object together. Moving the string after a typed shorthand or clearing it on a later render can change the cascade. An unknown string could also reference a local custom property. |
+
+The compiler bounds combinations of branches for one declaration to 128, including reachable local variable alternatives. Larger products and holes that splice fragments of tokens use the property-object path. Syntax errors in supported authored declarations still raise a source diagnostic. The native test uses real TSX components with exact union props and open-ended strings, checks state changes in layout and pixels, then confirms a second click restores the original RGBA frame.
+
+## Supported forms
+
+- Selector lists, type, universal, ID, class and attribute selectors, descendants, children, adjacent and general siblings, common state and structural pseudo-classes, `:is()`, `:not()`, `:where()`, `:has()`, `:nth-child()`, `::before` and `::after`. Nested rules use the parent's selector list inside `:is()`. Explicit `&`, compound selectors, leading combinators, implicit descendants and nesting inside selector functions are supported.
+- Layer order and blocks, importance, CSS-wide keywords, keyframes and screen media queries over width, height, aspect ratio, resolution, orientation and preferred light or dark colors. Media lengths accept absolute units, initial font sizes, viewport units and mathematical functions.
+- Common block, inline and multi-keyword display, flex, positioning, logical borders, tables, overflow, touch action and text properties. Grid tracks support lengths, percentages, fractions, `repeat()`, `minmax()`, `fit-content()` and named lines. Named areas are checked for equal row widths and rectangular coverage before compilation. Box shorthands expand into longhands. Shorthands such as background, font, list style, vertical alignment and transition reset omitted longhands through Stylo.
+- OpenType features and variations, font synthesis, optical sizing, size adjustment, font variants, bidi isolation, wrapping, decoration, indentation, tabs, hyphenation, emphasis and line clamping. Number expressions can set OpenType axis and feature values. Parley implements font variations, optical sizing and common line-breaking rules. Other specified values, such as emphasis marks, font synthesis restrictions, automatic hyphenation and line clamping, may have no visible effect in this host.
+- Multi-column layout accepts counts, widths, gaps and the `columns` shorthand. Adding a spanner with `column-span:all` causes Blitz to fall back to a single column, so the matching feature query returns false. CSS calculations in integer positions resolve before rounding to the nearest integer, with ties toward positive infinity.
+- Absolute, font-relative, viewport and container units and length percentages. The compiler type-checks CSS math before generating Stylo calculation trees. Supported forms include `calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `hypot()`, `abs()`, `sign()` and scalar math in supported dimensions. Border widths and outline offsets currently require absolute units. Border-width keywords use 1, 3 and 5 CSS pixels.
+- Hex, named, RGB, HSL, HWB, Lab, LCH, OKLab and OKLCH colors. `color()` accepts predefined RGB and XYZ spaces. Named colors use CSS Parser's fixed keyword table. Missing channels, `currentColor`, `light-dark()` and `color-mix(in …)` stay in Stylo for resolution. Relative color syntax and user-defined profiles are unsupported.
+- Positioned background layers, bundled data images, linear, radial and conic gradients, box and text shadows, SVG paint and stroke properties, common filters, transitions and animation timing. Gradient interpolation methods are preserved in the generated values. The pinned Blitz painter uses its own interpolation between stops and ignores the requested gradient color space. Use explicit color stops when the distinction matters.
+- Clipping with reference boxes, circles, ellipses, polygons, `inset()`, `rect()`, `xywh()` and `path()`. CSS `d: path(...)` and clipping paths are converted into SVG commands, including relative coordinates, curves and arcs, during compilation. SVG presentation attributes on markup still follow Blitz's normal DOM attribute handling. The painter treats margin boxes as border boxes, resolves circular percentages against width and does not distinguish even-odd winding. External clip URLs are unsupported.
+- Alpha masks share the image, size, edge offsets and repetition logic of backgrounds. Layer defaults use mask-specific border boxes, source matching and additive composition. The compiler accepts `add`, `subtract`, `intersect` and `exclude`. The CPU painter treats luminance as alpha. SVG reference boxes and `no-clip` are unavailable on this Stylo backend.
+- Image rendering hints, caret color and mix blending. The CPU renderer uses the first filter node only, with support for blur and drop shadow. It ignores color matrix effects and backdrop filters. The compiler retains these specified values but returns false for known unsupported filter combinations in `@supports`.
+- Individual `translate`, `rotate` and `scale` properties, transform functions, transform origin and reference box. Three-dimensional matrices and perspective values have typed constructors. Blitz paints affine two-dimensional results. Do not rely on perspective or out-of-plane geometry being rendered.
+- Typed times and delays, time math, named easing functions, `cubic-bezier()`, `steps()` and piecewise `linear()`. A stop with two input percentages creates a flat segment. Stylo computes omitted inputs and prevents the input positions from moving backwards. Unknown transition names retain their list positions. Listing a custom property as a transition target does not register it or turn it into a live CSS variable.
+- `@font-face` family names, bundled font sources with format hints, weight, width and style ranges, display, size adjustment, metrics and Unicode ranges. The view graph reads local assets into data URIs at compile time. Pass a data URI directly when invoking these APIs outside the graph. Blitz needs a bundled source even if the source list starts with `local()`.
+- Custom properties with compile-time token substitution, including chained references, fallbacks, root media alternatives, nested layers, simple selector scopes and inherited values along provable child or descendant chains. Guards for competing same-element values use `:where()` to preserve specificity. Class changes, focus and media changes can switch among those typed alternatives at runtime.
+
+The compiler reports unsupported syntax through `WebDiagnostic` with a source filename and location. Examples include unbundled imports, network URLs, complex overlapping custom property scopes and unresolved references or cycles without a fallback. The custom property pass is a static analysis. It does not create live CSSOM variables that scripts can read or reassign later. Budgets bound nested references, alternative expansion and generated selector size.
+
+## Standards checks
+
+The following checks exercise specific parts of the W3C specifications. They do not certify the entire specifications or every renderer feature.
+
+| Specification | Native test |
+| --- | --- |
+| [Media Queries 4](https://www.w3.org/TR/mediaqueries-4/) | Test both endpoints of a chained aspect ratio, reject reversed chains, change resolution and evaluate parenthesized conditions at six viewport settings. |
+| [CSS Values 4](https://www.w3.org/TR/css-values-4/) | Check arithmetic dimensions, initial font-relative media lengths, percentage calculations, rounding, modular arithmetic and reflow. |
+| [CSS Nesting](https://www.w3.org/TR/css-nesting-1/) | Exercise implicit child and descendant selectors, explicit parent references inside functional selectors, and a nested media rule. |
+| [CSS Conditional 3](https://www.w3.org/TR/css-conditional-3/) and [CSS Conditional 4](https://www.w3.org/TR/css-conditional-4/) | Probe declaration values and selector support, combine tests with parentheses, and keep the losing branch out of the cascade. |
+| [CSS Variables 1](https://www.w3.org/TR/css-variables-1/) | Resolve values before inheritance, detect same-scope cycles through fallback tokens, and change a generated pseudo-element as the originating element's class, focus and media conditions change. |
+| [CSS Cascade 5](https://www.w3.org/TR/css-cascade-5/) | Compare named and nested layers, reverse priority for important custom properties and roll back a layer with `revert-layer`. |
+| [CSS Transforms 2](https://www.w3.org/TR/css-transforms-2/) | Sample pixels on either side of the expected boundaries after individual translation, rotation, scaling and a transform list. Include degree and turn angles, percentages and trigonometric expressions. |
+| [CSS Easing 2](https://www.w3.org/TR/css-easing-2/), [CSS Transitions 2](https://www.w3.org/TR/css-transitions-2/) and [CSS Animations 1](https://www.w3.org/TR/css-animations-1/) | Inspect seven frames of stepped and piecewise linear transitions with a negative delay, mixed-unit duration and omitted inputs, plus five frames with simultaneous keyframes. |
+| [CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/) and [CSS Images 4](https://www.w3.org/TR/css-images-4/) | Verify separate inset and outer shadow colors, an unobscured interior and both sides of a hard gradient stop. |
+| [CSS Color 4](https://www.w3.org/TR/css-color-4/) and [CSS Color 5](https://www.w3.org/TR/css-color-5/) | Sample the light and dark output of ten colors. Cover calculated and wrapped hues, a missing RGB channel, inherited color, percentage normalization, transparent zero-total mixes and the alpha reduction for partial mixes. |
+| [CSS Masking 1](https://www.w3.org/TR/css-masking-1/), [CSS Shapes 1](https://www.w3.org/TR/css-shapes-1/) and [SVG paths](https://www.w3.org/TR/SVG2/paths.html) | Sample pixels inside and outside eight clipping shapes, including rounded corners, a content-box clip and an SVG path with two subpaths. Reject malformed coordinates, arc flags and separators. |
+| [Mask composition](https://www.w3.org/TR/css-masking-1/#the-mask-composite) | Compare three pixels across overlapping and non-overlapping mask regions under all four composition operators, plus size, alignment, alpha and content clipping. |
+| [Compositing 1](https://www.w3.org/TR/compositing-1/) and [Filter Effects 1](https://www.w3.org/TR/filter-effects-1/) | Check a multiply blend of cyan over red and a Gaussian blur across a black and white edge. |
+| [CSS Multi-column 1](https://www.w3.org/TR/css-multicol-1/) | Check all six item positions, widths and heights when a class switches a balanced two-column layout to three columns. |
+| [CSS Text 3](https://www.w3.org/TR/css-text-3/), [CSS Text 4](https://www.w3.org/TR/css-text-4/) and [CSS Fonts 4](https://www.w3.org/TR/css-fonts-4/) | Measure line heights under forced wrapping, nowrap and preserved newlines. Verify a four-letter run gains 12 CSS pixels from 3px letter spacing, and inspect resolved font-synthesis longhands. |
+
+## Nested syntax and focus
+
+`@supports` conditions run at compile time. The compiler checks declaration and selector construction, rejects known unavailable 3D enhancements and unmatched state selectors, and treats unrecognized feature functions as false. This is a test of the supported lowering paths with known host exclusions. It cannot guarantee full visual fidelity for every declaration that Stylo accepts. Resource discovery and import checks still run on the source graph.
+
+When embedding Blitz directly, call `css::invalidate_relatives(&mut doc, &sheet)` after a batch of DOM or input-state mutations and before resolving styles. The pinned host needs this step for ancestor and sibling rules that depend on `:has()`. Sheets without relative selectors are skipped.
+
+`raiseStyles(source, options)` uses the same input and return shape as `@ink/raising-css`. It preserves the original source unit for ordinary rules. When css-tree 3.2 treats an implicit nested selector as a declaration, the compiler uses an extended style block grammar and regenerates the unit identity over that tree. Graph discovery and final lowering can therefore use the same source positions for nested imports, selectors and URLs.
+
+The pinned Blitz version matches `:focus` and `:focus-within` directly. It does not yet match `:focus-visible`. The compiler keeps the native pseudo-class and adds a fallback of equal specificity with `:focus` and a zero-specificity, namespaced attribute test. The attribute lives in a private namespace, so an HTML attribute with the same name has no effect. Keyboard focus shows the ring, a pointer press suppresses it for buttons, and text controls keep the ring with either input method. A pointer move leaves the input method unchanged. The standard application handles these events. A direct Blitz embedding should own a `css::FocusRing::default()` per document, call `keyboard()` or `pointer()` for the relevant presses, and call `sync(&mut doc)` after focus changes and before resolving styles. Synchronizing twice without any changes is a no-op.
+
+## Reproducible native builds
+
+The pinned Servo selector crate has one additional safe constructor. It feeds prevalidated selector components to the existing builder, which computes matching order, specificity and flags. The crate, upstream revision, SHA-256, license and regeneration command are in [native/vendor/selectors/NOTICE](../native/vendor/selectors/NOTICE). A consuming Cargo workspace must use the same selector patch at its root. The view exporter already includes it.
+
+Run the compiler checks with Node. Enable the Rust probe to build a small temporary binary against the actual native host and its lockfile.
+
+```sh
+node --test test/compiled-styles.test.mjs
+INK_WEB_RUST_TEST=1 node --test test/compiled-styles.test.mjs
+```
+
+The probe compiles every layout fixture's stylesheet and the linked UI palette. It checks flex and grid geometry, arithmetic during viewport changes, class changes affecting layered variables, media and inline styles at two device scales, relative selectors, generated pseudo-elements, and measured transition and keyframe values at 250 ms intervals. A paint check samples actual button pixels during hover, keyboard navigation, pointer activation and blur.

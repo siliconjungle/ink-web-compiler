@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Responsive dimensions and colour scheme</title>
+<style>
+  html { background: #fff }
+  body { margin: 0; padding: 12px }
+  #meter { width: calc(50vw - 24px); height: 20vh; background: #2f7634 }
+  @media (max-width: 400px) { #meter { width: 75vw } }
+  @media (prefers-color-scheme: dark) { #meter { height: 30vh; background: #4c79f5 } }
+</style>
+<div id="meter"></div>

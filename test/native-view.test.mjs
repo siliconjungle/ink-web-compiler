@@ -1,0 +1,448 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {basename, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {raise as jsx} from '@ink/raising-jsx';
+import {raise as tsx} from '@ink/raising-tsx';
+import {raise as html} from '@ink/raising-html';
+import {raise as css} from '@ink/raising-css';
+import {compileView, buildView, exportRustView, renderView} from '../view.mjs';
+
+const native={skip:process.env.INK_WEB_RUST_TEST!=='1' && 'Set INK_WEB_RUST_TEST=1 to invoke Cargo'};
+const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
+const atlas=fileURLToPath(new URL('../examples/atlas/App.tsx',import.meta.url));
+const temp=t=>{
+  const p=mkdtempSync(join(tmpdir(),'ink-view-tests-'));
+  t.after(()=>rmSync(p,{recursive:true,force:true}));
+  return p;
+};
+const click=selector=>({type:'click',selector});
+const focus=selector=>({type:'focus',selector});
+const key=key=>({type:'key',key});
+const wait=ms=>({type:'wait',ms});
+const text=(frame,key)=>frame.elements[key].map(m=>m.text).join('|');
+
+// Run the linked binary with no view sources, JS runtime, Cargo, assets,
+// stylesheet, network access provider or reference renderer in its directory.
+function isolate(t,view) {
+  const build=buildView(view);
+  const cwd=temp(t);
+  const app=join(cwd,basename(build.binary));
+  copyFileSync(build.binary,app);
+  const options={cwd,encoding:'utf8',timeout:30_000,env:{...process.env,PATH:cwd}};
+  const run=(actions,selectors,extra=[])=>JSON.parse(execFileSync(app,[
+    '--width','800','--height','520',
+    ...actions.flatMap(a=>['--action',JSON.stringify(a)]),
+    ...selectors.flatMap(s=>['--inspect',s]),...extra,
+  ],options));
+  return {app,options,run,cwd};
+}
+
+test('source IR lowers directly to Rust entry points and typed styling',()=>{
+  const card=compileView(jsx('export default function Card(){return <button onClick={()=>42}>A &amp; B</button>}'));
+  assert.equal(card.format,'ink-web-native-v1');
+  assert.match(card.rust,/fn ink_Card[_\d]+\(cx:&Cx/);
+  assert.match(card.rust,/cx\.component\(/);
+  assert.match(card.rust,/"A & B"/);
+  assert.equal(card.metadata.functions.length,2);
+  const unit=tsx('type P={title?:string}; export default ({title="OK"}:P)=><h2>{title}</h2>');
+  const typed=compileView(unit);
+  assert.equal(typed.metadata.inputs[0].dialect,'tsx');
+  assert.equal(typed.metadata.inputs[0].sha256,createHash('sha256').update(unit.source).digest('hex'));
+  const markup=compileView(html('<!doctype html><style>.n {margin: 20px}</style><main class="n" style="color:red">Text</main>'));
+  const sheet=compileView(css('.n { margin: 20px }'));
+  assert.equal(markup.metadata.styles.inline,1);
+  for (const view of [sheet,markup]) {
+    assert.equal(view.metadata.styles.rules,1);
+    assert.ok(view.metadata.styles.declarations>=1);
+    assert.doesNotMatch(view.rust,/<main|<style|margin:\s*20px|color:red/);
+  }
+  for (const view of [card,typed,sheet,markup]) {
+    assert.equal(view.metadata.rust_sha256,createHash('sha256').update(view.rust).digest('hex'));
+    assert.doesNotMatch(view.rust,/jsx-runtime|<button|eval\(|include_str!|parse_document|parse_fragment|parse_stylesheet|useState\(/);
+  }
+});
+
+test('compile and export fail before executing unsupported source or replacing a project',t=>{
+  const dir=temp(t);
+  const unsupported=[['a.tsx','const a:number="no"; export default ()=><p>{a}</p>',/TS2322/],
+    ['a.jsx','export default ()=><script src="x"/>',/cannot execute/],
+    ['a.jsx','export default ()=><main dangerouslySetInnerHTML={{__html:"x"}}/>',/Unsupported property/],
+    ['a.jsx','export default ()=><img src="https://example.invalid/photo.jpg"/>',/local compiled resource/],
+    ['a.html','<!doctype html><p onclick="alert(1)">test</p>',/Event source/],
+    ['a.html','<script type="module">test();</script>',/Unsupported <script>/],
+    ['a.jsx','export default function Widget(){ return eval("1+2") }',/Unresolved native binding/],
+    ['a.jsx','export default function Widget(){ return <i/> }',/requested 'Missing'/,{entry:'Missing'}]];
+  for(const [name,source,pattern,opts] of unsupported)
+    assert.throws(()=>compileView(join(dir,name),{source,...opts}),pattern);
+  const view=compileView(html('<p>Static</p>'));
+  assert.throws(()=>exportRustView({...view,rust:view.rust+' '},join(dir,'bad')),/unmodified/);
+  assert.throws(()=>exportRustView(view,dir),/Refusing to replace/);
+  assert.throws(()=>renderView(view,{width:0}),/Invalid width/);
+  assert.throws(()=>renderView(view,{inspect:[null]}),/selectors/);
+  assert.throws(()=>renderView(view,{actions:'invalid'}),/action array/);
+  assert.equal(existsSync(join(dir,'bad')),false);
+});
+
+test('compile a relocatable real project, css modules, local resources and associated receipt',t=>{
+  const dir=temp(t);
+  function project(name) {
+    const folder=join(dir,name);
+    mkdirSync(folder);
+    writeFileSync(join(folder,'entry.tsx'),`import card,{name} from './card.module.css';
+      import type {P} from './data';
+      import {title} from './data';
+      import {Graphic} from './mark.jsx';
+      export default function App({text=title}:P) {return <section className={card.name}><Graphic/><b className={name}>{text}</b></section>}`);
+    writeFileSync(join(folder,'data.ts'),'export type P={text?:string}; export const title="Nesting"');
+    writeFileSync(join(folder,'mark.jsx'),'export function Graphic(){ return <img src="./icon.svg"/> }');
+    writeFileSync(join(folder,'icon.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15"><circle cx="6" cy="6" r="6"/></svg>');
+    writeFileSync(join(folder,'base.css'),'body{margin:0}');
+    writeFileSync(join(folder,'card.module.css'),'@import "./base.css"; .name { color: #163b35; background-image:url(./icon.svg) }');
+    return compileView(join(folder,'entry.tsx'));
+  }
+  const a=project('first'),b=project('second');
+  assert.equal(a.rust,b.rust);
+  assert.deepEqual(a.metadata.inputs.map(i=>i.file).sort(),['base.css','card.module.css','data.ts','entry.tsx','icon.svg','mark.jsx']);
+  assert.ok(a.rust.includes('data:image/svg+xml;base64,'));
+  assert.match(a.rust,/ink_[0-9a-f]{9}_name/);
+  assert.ok(!a.rust.includes(dir));
+  const {directory,source,receipt,manifest}=exportRustView(a,join(dir,'rust'));
+  assert.equal(readFileSync(source,'utf8'),a.rust);
+  assert.deepEqual(JSON.parse(readFileSync(receipt)),JSON.parse(JSON.stringify(a.metadata)));
+  assert.match(readFileSync(manifest,'utf8'),/name = "ink-view"/);
+  const lock=readFileSync(join(directory,'Cargo.lock'),'utf8');
+  assert.doesNotMatch(lock,/name = "(?:boa_engine|v8|rquickjs|mozjs|tauri|wry|html5ever|web-view|webkit2gtk)"/);
+  assert.ok(existsSync(join(directory,'vendor','selectors','NOTICE')));
+  assert.ok(!existsSync(join(directory,'target')));
+});
+
+test('CLI emits a Cargo project and Rust source without needing Cargo at compile time',t=>{
+  const dir=temp(t);
+  const src=join(dir,'one.html');
+  writeFileSync(src,'<!doctype html><title>One</title><main>First</main>');
+  const opts={encoding:'utf8',env:{...process.env,CARGO:join(dir,'no-cargo')}};
+  const run=(...args)=>execFileSync(process.execPath,[cli,...args],opts);
+  const checked=JSON.parse(run('check-view',src));
+  const standalone=JSON.parse(run('build',src,'--mode','view','--target','rust','-o',join(dir,'app')));
+  const raw=run('rust-source',src);
+  assert.equal(checked.title,'One');
+  assert.equal(standalone.rust_sha256,checked.rust_sha256);
+  assert.equal(raw,readFileSync(standalone.source,'utf8'));
+  assert.equal(spawnSync(process.execPath,[cli,'rust-source',src,'-o',src],opts).status,1);
+  assert.match(readFileSync(src,'utf8'),/^<!doctype html>/);
+});
+
+test('view CLI forwards classic factories, fragment and automatic runtime settings',t=>{
+  const dir=temp(t);
+  const file=join(dir,'screen.jsx');
+  const source='import {createElement as h, Fragment as F} from "react"; export default ()=><><span>Test</span></>';
+  writeFileSync(file,source);
+  const opts={encoding:'utf8',env:{...process.env,CARGO:join(dir,'no-cargo')}};
+  const read=(...args)=>JSON.parse(execFileSync(process.execPath,[cli,'check-view',file,...args],opts));
+  const byApi=compileView(file,{jsxRuntime:'classic',jsxFactory:'h',jsxFragmentFactory:'F'});
+  const byCli=read('--jsx-runtime','classic','--jsx-factory','h','--jsx-fragment','F');
+  assert.equal(byCli.rust_sha256,byApi.metadata.rust_sha256);
+  const dev=read('--jsx-runtime','automatic-dev','--jsx-import-source','react');
+  assert.equal(dev.rust_sha256,compileView(file,{jsxRuntime:'automatic-dev',jsxImportSource:'react'}).metadata.rust_sha256);
+  assert.notEqual(dev.rust_sha256,byCli.rust_sha256);
+  const bad=spawnSync(process.execPath,[cli,'check-view',file,'--jsx-runtime','automatic','--jsx-factory','h'],opts);
+  assert.equal(bad.status,1);
+  assert.match(bad.stderr,/factories require the classic runtime/);
+});
+
+const interactive=`import { StrictMode, useState, useReducer } from 'react';
+import {createRoot} from 'react-dom/client';
+const root = createRoot(document.getElementById('app')!);
+function Probe() {
+  const [n,set] = useState(0);
+  const [log, record] = useReducer((prev:string,t:string)=>prev+t,'');
+  const [checked,check]=useState(false);
+  const [title,edit]=useState('');
+  return <article onClickCapture={e=>record('C')} onClick={e=>record('B')}>
+    <button id="fire" onKeyDown={e=>{if(e.shiftKey)e.preventDefault();record(e.code)}} onClick={e=>{record(e.currentTarget.id);set(n=>n+1);e.stopPropagation()}}>Count {n}</button>
+    <button id="off" disabled onClick={()=>set(80)}>Disabled</button>
+    <input id="check" type="checkbox" checked={checked} onChange={e=>check(e.currentTarget.checked)} />
+    <input id="edit" value={title} onChange={e=>{record(e.type);edit(e.currentTarget.value)}} />
+    <span id="log">{log}:{checked?'yes':'no'}:{title}</span>
+  </article>
+}
+root.render(<StrictMode><Probe/></StrictMode>);`;
+
+test('compiled root, event order, cancellation, text editing and keyboard activation',native,t=>{
+  const view=compileView('probe.tsx',{source:interactive});
+  const {run,app,options}=isolate(t,view);
+  function state(actions,count,log){
+    const frame=run(actions,['#app #fire','#log']);
+    assert.equal(text(frame,'#app #fire'),'Count '+count);
+    assert.equal(text(frame,'#log'),log);
+  }
+  state([focus('#fire'),key('Enter')],1,'EnterCfire:no:');
+  state([focus('#fire'),{type:'keyDown',key:'Enter',shiftKey:true},{type:'keyUp',key:'Enter'}],0,'Enter:no:');
+  state([focus('#fire'),{type:'keyDown',key:' '}],0,'Space:no:');
+  state([key('Tab'),key(' ')],1,'SpaceCfire:no:');
+  state([click('#off')],0,':no:');
+  state([click('#check')],0,'CB:yes:');
+  state([click('#check'),click('#check')],0,'CBCB:no:');
+  state([focus('#edit'),key('a'),key('b'),{type:'blur'}],0,'changechange:no:ab');
+  state([focus('#edit'),{type:'paste',text:'One!'}],0,'change:no:One!');
+  const empty=run([click('#fire')],[]);
+  assert.equal(empty.format,'ink-web-frame-v1');
+  const bad=spawnSync(app,['--action','{"type":"eval","code":"()=>1"}'],options);
+  assert.notEqual(bad.status,0);
+  assert.match(bad.stderr,/unknown variant/);
+  assert.notEqual(spawnSync(app,['page.html'],options).status,0);
+});
+
+test('keyed components preserve local hook state and captured values under reordering',native,t=>{
+  const source=`import React, {createContext, useContext, useMemo, useCallback, useRef, useState} from 'react';
+    const Prefix=createContext('fallback');
+    function Item({value, ...rest}) {
+      const [n,change]=useState(()=>value.length);
+      const tag=useContext(Prefix);
+      const ref=useRef(0);
+      const label=useMemo(()=>tag+value,[tag,value]);
+      const increment=useCallback(()=>{ref.current++; change(x=>x+1);change(x=>x+1)},[]);
+      return <button {...rest} onClick={increment}>{label} {n}/{ref.current}</button>;
+    }
+    const items=["one","two","three"];
+    const NS={Item};
+    export default () => {
+      const [order,update]=useState(items);
+      return <><button id="flip" onClick={()=>update(a=>[...a].reverse())}>Flip</button>
+        <button id="remove" onClick={()=>update(a=>a.filter(x=>x!=="two"))}>Remove</button>
+        <Prefix.Provider value="row:">
+          {order.map((item,index)=><NS.Item className="item" id={item} key={item} value={item}/>)}
+        </Prefix.Provider></>;
+    };`;
+  const {run}=isolate(t,compileView('rows.jsx',{source}));
+  assert.equal(text(run([click('#two'),click('#flip'),click('#two')],['.item']),'.item'),
+    'row:three 5/0|row:two 7/2|row:one 3/0');
+  assert.equal(text(run([click('#two'),click('#remove'),click('#flip')],['.item']),'.item'),
+    'row:three 5/0|row:one 3/0');
+});
+
+test('effects schedule and clean up real Rust callbacks in virtual time',native,t=>{
+  const source=`import {useEffect,useState} from 'react';
+    function Ticker({onTick}) {
+      useEffect(()=>{
+        const interval=setInterval(()=>onTick(n=>n+1),20);
+        return ()=>{clearInterval(interval);onTick(n=>n+100)};
+      },[onTick]);
+      return <b>Mounted</b>;
+    }
+    export default function App(){
+      const [n,tick]=useState(0);
+      const [active,show]=useState(true);
+      const [when,frame]=useState(-1);
+      useEffect(()=>{requestAnimationFrame(t=>frame(t))},[]);
+      return <><button id="hide" onClick={()=>show(false)}>Hide</button>
+        {active && <Ticker onTick={tick}/>}<output>{n}/{when}</output></>;
+    }`;
+  const {run}=isolate(t,compileView('timers.jsx',{source}));
+  const state=actions=>text(run(actions,['output']),'output');
+  assert.equal(state([]),'0/-1');
+  assert.equal(state([wait(19)]),'0/16');
+  assert.equal(state([wait(59)]),'2/16');
+  assert.equal(state([wait(60),click('#hide'),wait(400)]),'103/16');
+});
+
+test('the Waymark executable has native image, SVG, input and responsive output',native,t=>{
+  const view=compileView(atlas,{title:'Waymark'});
+  const {run,cwd}=isolate(t,view);
+  const report=actions=>run(actions,['#trail','#distance','#climb','#save','#routes .route','#note','.chart','#save[aria-pressed="true"]']);
+  const start=report([]);
+  assert.equal(text(start,'#trail'),'Mirror Lake');
+  assert.equal(start.elements['#routes .route'].length,3);
+  assert.equal(start.elements['.chart'].length,1);
+  const changed=report([click('#pick-ridge'),click('#save'),click('#mi'),click('#notes')]);
+  assert.equal(text(changed,'#trail'),'Ember Ridge');
+  assert.equal(text(changed,'#distance'),'7.3 mi');
+  assert.equal(text(changed,'#climb'),'2920 ft');
+  assert.equal(changed.elements['#save[aria-pressed="true"]'].length,1);
+  assert.ok(text(changed,'#note').length>45);
+  assert.equal(changed.elements['.chart'].length,0);
+  const filtered=report([click('#pick-ridge'),click('#save'),click('#saved'),click('#save')]);
+  assert.equal(filtered.elements['#routes .route'].length,1);
+  assert.equal(text(filtered,'#trail'),'Cedar Falls');
+  const mobile=run([{type:'resize',width:390,height:1224}],['.scenery','#routes','#save','#trail'],['-o',join(cwd,'frame.png')]);
+  assert.ok(mobile.elements['#save'][0].x>=mobile.elements['#trail'][0].x+mobile.elements['#trail'][0].width);
+  assert.equal(mobile.elements['.scenery'][0].width,351);
+  assert.ok(mobile.elements['#routes'][0].y>mobile.elements['#save'][0].y);
+  assert.ok(readFileSync(join(cwd,'frame.png')).length>14000);
+});
+
+test('class components compile constructors, fields, context, bound handlers, refs and lifecycle updates',native,t=>{
+  const source=`import React, {Component,createContext, useState, useRef} from 'react';
+    const Kind=createContext("none");
+    let events:string[]=[];
+    type Props={start?:number};
+    type State={count:number,ready:boolean};
+    class Counter extends Component<Props,State> {
+      static defaultProps={start:4};
+      static contextType=Kind;
+      declare context:string;
+      constructor(props:Props) {
+        super(props);
+        this.state={count:props.start!,ready:false};
+        this.add=this.add.bind(this);
+      }
+      componentDidMount(){this.setState({ready:true})}
+      getSnapshotBeforeUpdate(_p:Props,old:State){ return old.count; }
+      componentDidUpdate(_p:Props,_s:State,snapshot:number){events.push("was"+snapshot)}
+      componentWillUnmount(){events.push("done")}
+      add(){
+        this.setState(s=>({count:s.count+1}));
+        this.setState(s=>({count:s.count+1}),()=>events.push("now"+this.state.count));
+      }
+      show=()=>this.context+this.state.count;
+      render(){return <button id="add" onClick={this.add}>{this.state.ready?this.show():"loading"}</button>}
+    }
+    const Log=class extends React.PureComponent<{events:string}>{
+      render(){return <div id="log">{this.props.events}</div>}
+    };
+    export default function Screen(){
+      const [shown,set]=useState(true);
+      const [log,report]=useState("");
+      const ref=useRef<Counter>(null);
+      return <Kind.Provider value="n">
+        {shown && <Counter ref={ref}/>}
+        <button id="handle" onClick={()=>ref.current?.add()}>Call</button>
+        <button id="hide" onClick={()=>set(false)}>Hide</button>
+        <button id="print" onClick={()=>report(events.join(",")+" "+(ref.current?"alive":"gone"))}>Print</button>
+        <Log events={log}/>
+      </Kind.Provider>;
+    }`;
+  const view=compileView('screen.tsx',{source});
+  assert.match(view.rust,/cx\.class_component\("Counter"/);
+  const {run}=isolate(t,view);
+  assert.equal(text(run([],['#add']),'#add'),'n4');
+  const twice=[click('#add'),click('#handle')];
+  assert.equal(text(run(twice,['#add']),'#add'),'n8');
+  const output=run([...twice,click('#hide'),click('#print')],['#log']);
+  assert.equal(text(output,'#log'),'was4,was4,now6,was6,now8,done gone');
+});
+
+
+test('ES module aliases and namespaces observe live bindings through a barrel',native,t=>{
+  const dir=temp(t);
+  writeFileSync(join(dir,'counter.ts'),`export let value=3;
+    export default value;
+    export function bump(){value+=2}`);
+  writeFileSync(join(dir,'barrel.ts'),`export {bump, value as total} from './counter';
+    export * as numbers from './counter'`);
+  const source=`import {useState} from 'react';
+    import frozen, * as moduleRef from './counter';
+    import {numbers,total as live,bump} from './barrel';
+    export default function Screen(){
+      const [n,set]=useState(0);
+      return <button id="inc" onClick={()=>{bump();set(n+1)}}>
+        {frozen}/{live}/{moduleRef.value}/{numbers.value}/{String(numbers===moduleRef)}
+      </button>;
+    }`;
+  const {run}=isolate(t,compileView(join(dir,'screen.tsx'),{source}));
+  assert.equal(text(run([click('#inc'),click('#inc')],['#inc']),'#inc'),'3/7/7/7/true');
+});
+
+
+test('classic JSX calls the selected factory and fragment with the declared receiver',native,t=>{
+  const source=`/** @jsxRuntime classic */
+    /** @jsx ui.h */
+    /** @jsxFrag ui.F */
+    import {createElement} from 'react';
+    const ui={
+      prefix:"classic-",
+      F:"section",
+      h(type, props, ...children){
+        return createElement(type,{...props,id:this.prefix+type},...children);
+      }
+    };
+    export default ()=><><p>one</p><b>two</b></>`;
+  const {run}=isolate(t,compileView('classic.jsx',{source}));
+  const frame=run([],['#classic-section','#classic-p','#classic-b']);
+  assert.equal(frame.elements['#classic-section'].length,1);
+  assert.equal(text(frame,'#classic-p'),'one');
+  assert.equal(text(frame,'#classic-b'),'two');
+});
+
+test('automatic and development runtimes can be source modules compiled with the application',native,t=>{
+  const dir=temp(t);
+  mkdirSync(join(dir,'kit'));
+  writeFileSync(join(dir,'kit','jsx-runtime.js'),`import {createElement} from 'react';
+    export const Fragment='span';
+    export function jsx(tag,props,key){return createElement(tag,{...props,id:"one"+key})}
+    export function jsxs(tag,props){return createElement(tag,{...props,id:"many"})}`);
+  writeFileSync(join(dir,'kit','jsx-dev-runtime.js'),`import {createElement} from 'react';
+    export function jsxDEV(tag,props,key,plural,location){
+      return createElement(tag,{...props,id:"dev"},location.fileName,":",location.lineNumber,"/",String(plural),"/",key);
+    }`);
+  const source=`export default ()=><><b key="a">bold</b><i key="b">italic</i></>`;
+  const {run}=isolate(t,compileView(join(dir,'list.jsx'),{source,jsxImportSource:'./kit'}));
+  const frame=run([],['#onea','#oneb','#many']);
+  assert.equal(text(frame,'#onea'),'bold');
+  assert.equal(text(frame,'#oneb'),'italic');
+  assert.equal(frame.elements['#many'].length,1);
+  const dev=isolate(t,compileView(join(dir,'dev.jsx'),{jsxRuntime:'automatic-dev',jsxImportSource:'./kit',
+    source:'export default function Screen(){\n  return <div key="d">one<span>two</span></div>\n}'}));
+  assert.equal(text(dev.run([],['#dev']),'#dev'),'dev.jsx:2/true/d');
+});
+
+
+test('try, catch and finally preserve thrown objects, nested returns and labelled exits in Rust',native,t=>{
+  const source=`let log=[];
+    let token={reason:"lost"};
+    function fail(x){
+      if (x==="object") throw token;
+      if (x==="error") throw new RangeError("bounds");
+      return "ok";
+    }
+    function read(x){
+      try {
+        try {return fail(x)}
+        catch(e){
+          if (e===token) throw e;
+          if (e instanceof Error && e instanceof RangeError) return e.name+"="+e.message;
+          return "wrong";
+        } finally {log.push("a")}
+      } catch({reason}) {return reason}
+      finally {log.push("b"); if(x==="override")return "overridden"}
+    }
+    export default function View(){
+      const out=["ok","object","error","override"].map(read);
+      let count=0;
+      scan: for(let x=0;x<7;x++) {
+        try {
+          for (const n of [1,2,3]) {
+            try {
+              if (x===1) continue scan;
+              if (x===3) break scan;
+              if (n===2) break;
+              count+=1;
+            } finally { count+=10 }
+          }
+        } finally { count+=100 }
+      }
+      return <div id="log">{out.join("|")}/{log.join("")}/{count}</div>
+    }`;
+  const {run}=isolate(t,compileView('control.jsx',{source}));
+  assert.equal(text(run([],['#log']),'#log'),'ok|lost|RangeError=bounds|overridden/abababab/462');
+});
+
+
+test('implicit mounts preserve the body child list for type selectors and grid tracks',native,t=>{
+  const source=`export default function Page(){return <>
+    <style>{'body{margin:0;display:grid;grid-template-columns:1fr 160px}body>main{height:90px}div{width:10px}'}</style>
+    <main id="wide"><div>narrow</div></main><aside id="rail">right column</aside>
+  </>}`;
+  const {run}=isolate(t,compileView('body.jsx',{source}));
+  const {elements:el}=run([],['#wide','#rail','div']);
+  assert.equal(el.div.length,1);
+  assert.equal(el.div[0].width,10);
+  assert.equal(el['#wide'][0].width,640);
+  assert.equal(el['#wide'][0].height,90);
+  assert.equal(el['#rail'][0].x,640);
+});

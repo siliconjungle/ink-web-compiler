@@ -1,0 +1,13 @@
+selectors 0.44.0, The Servo Project Developers. Mozilla Public License 2.0.
+https://github.com/servo/stylo/tree/f8f9c17694db43ca9fa87c167ff2b0e482ddc846/selectors
+https://static.crates.io/crates/selectors/selectors-0.44.0.crate
+SHA-256 d6845295259c08120cd6e56c8f4e1ac45b121c9ea348ab7d437dda0cd9917a4a
+
+The crate excludes license text. A copy of MPL 2.0 is provided in LICENSE.
+The only source change is the safe Selector::from_components constructor in
+parser.rs. It delegates to Servo's own SelectorBuilder. No parser, selector
+matching, specificity or flag algorithms have been changed.
+
+Regenerate the Rust source, normalized manifest and upstream Markdown with
+    node regenerate.mjs /path/to/selectors-0.44.0.crate
+The script verifies the published crate hash before unpacking.

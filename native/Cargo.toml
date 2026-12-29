@@ -1,0 +1,47 @@
+[package]
+name = "ink-web-render"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "Native layout and paint for compiled Ink web views"
+license = "MIT"
+publish = false
+
+[features]
+window = ["dep:blitz-shell", "dep:dpi", "dep:winit-core", "anyrender_vello_cpu/softbuffer_window_renderer"]
+
+[dependencies]
+dpi = { version = "0.1.2", optional = true }
+winit-core = { version = "=0.31.0-beta.5", optional = true }
+clap = { version = "4", features = ["derive"] }
+keyboard-types = "0.8"
+anyrender = "0.16.0"
+anyrender_vello_cpu = { version = "0.20.0", features = ["filters"] }
+blitz-dom = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["system-fonts", "svg", "woff", "text-transform-icu", "floats"] }
+blitz-paint = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
+blitz-traits = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", features = ["data-uri"] }
+blitz-shell = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["winit"], optional = true }
+peniko = "0.6.0"
+png = "0.18"
+serde = {version = "1", features = ["derive"]}
+serde_json = "1"
+
+
+style = { package = "stylo", version = "0.26.0" }
+style_traits = { package = "stylo_traits", version = "0.26.0" }
+selectors = "0.44.0"
+cssparser = "0.38.0"
+smallvec = "1"
+markup5ever = "0.40.0"
+indexmap = "2"
+ryu-js = "1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+[patch.crates-io]
+# Expose Servo's specificity builder for the CSS compiler. See vendor/selectors/NOTICE.
+selectors = { path = "vendor/selectors" }
