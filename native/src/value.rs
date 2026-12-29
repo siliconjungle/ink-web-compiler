@@ -53,6 +53,7 @@ pub(crate) enum Data {
         errors: V,
     },
     Promise(std::rc::Rc<RefCell<crate::promises::State>>),
+    Frame(std::rc::Rc<crate::futures::Frame>),
     Object(IndexMap<String, V>),
     Namespace(IndexMap<String, V>),
     Array(Vec<V>),
@@ -82,6 +83,8 @@ struct Heap {
 pub struct Cx {
     heap: RefCell<Heap>,
     pub(crate) jobs: crate::promises::Jobs,
+    pub(crate) running: crate::futures::Running,
+    pub(crate) owner: std::rc::Weak<Cx>,
     pub(crate) hooks: RefCell<Hooks>,
     pub(crate) changed: Cell<bool>,
     pub(crate) now: Cell<u64>,
@@ -95,17 +98,45 @@ pub struct Cx {
     pub(crate) steps: Cell<usize>,
 }
 
+// A suspended future owns a reference to its context. Clear outstanding
+// heap frames at teardown, even if setup failed before the first paint.
+pub(crate) struct Session(std::rc::Rc<Cx>);
+impl Default for Session {
+    fn default() -> Self {
+        Self(std::rc::Rc::new_cyclic(|owner| Cx {
+            owner: owner.clone(),
+            ..Cx::default()
+        }))
+    }
+}
+impl std::ops::Deref for Session {
+    type Target = Cx;
+    fn deref(&self) -> &Cx {
+        &self.0
+    }
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.0.heap.borrow_mut().items.clear();
+    }
+}
+
 impl Cx {
+    pub(crate) fn retain_raised(&self, error: &(dyn std::error::Error + 'static)) {
+        if let Some(e) = error.downcast_ref::<Raised>() {
+            self.retain_local(e.value);
+        }
+    }
     pub(crate) fn alloc(&self, data: Data) -> V {
         self.allocated.set(true);
         let mut heap = self.heap.borrow_mut();
         if let Some(i) = heap.free.pop() {
             heap.items[i] = Some(data);
-            V::Id(i)
+            self.retain_local(V::Id(i))
         } else {
             let i = heap.items.len();
             heap.items.push(Some(data));
-            V::Id(i)
+            self.retain_local(V::Id(i))
         }
     }
     pub(crate) fn collect(&self, mut roots: Vec<V>) {
@@ -139,6 +170,7 @@ impl Cx {
                     message, errors, ..
                 } => roots.extend([*message, *errors]),
                 Data::Promise(state) => state.borrow().roots(&mut roots),
+                Data::Frame(frame) => frame.roots(&mut roots),
             }
         }
         for (i, keep) in seen.iter().enumerate() {
@@ -225,7 +257,7 @@ impl Cx {
         let Some(Data::Binding(value)) = self.data(id) else {
             unreachable!("expected a lexical binding")
         };
-        value
+        self.retain_local(value)
     }
     pub fn write(&self, id: V, value: V) -> V {
         let V::Id(i) = id else {
@@ -424,6 +456,15 @@ impl Cx {
         a.push(value);
     }
     pub fn values(&self, v: V) -> Result<Vec<V>> {
+        let values = self.values_inner(v)?;
+        if self.running.is_active() {
+            for v in &values {
+                self.retain_local(*v);
+            }
+        }
+        Ok(values)
+    }
+    fn values_inner(&self, v: V) -> Result<Vec<V>> {
         match self.data(v) {
             Some(Data::Array(a)) => Ok(a),
             Some(Data::Keyed(_) | Data::Cursor(_)) => Ok(self.iter(v)?.collect()),
@@ -444,6 +485,9 @@ impl Cx {
         self.text(v).encode_utf16().count()
     }
     pub fn get(&self, receiver: V, key: &str) -> Result<V> {
+        self.get_inner(receiver, key).map(|v| self.retain_local(v))
+    }
+    fn get_inner(&self, receiver: V, key: &str) -> Result<V> {
         if receiver.nullish() {
             return Err(format!("Cannot read '{key}' on {}", self.text(receiver)).into());
         }

@@ -59,7 +59,7 @@ impl Cx {
         }
         Err("View exceeded the microtask budget".into())
     }
-    fn pending(&self) -> V {
+    pub(crate) fn pending(&self) -> V {
         self.alloc(Data::Promise(Rc::new(RefCell::new(State::Pending(
             Vec::new(),
         )))))

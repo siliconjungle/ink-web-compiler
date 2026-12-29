@@ -8,6 +8,7 @@ mod children;
 mod classes;
 mod collections;
 mod events;
+mod futures;
 mod hooks;
 mod images;
 mod methods;

@@ -1,7 +1,7 @@
 //! Hosts Rust entry points with either a virtual clock or a native window.
 use crate::{
-    Cx, Offline, Program, Result, STYLE_DEFAULTS, Screen, StyleBook, V, events::Dispatch, styles,
-    tree::Tree,
+    Offline, Program, Result, STYLE_DEFAULTS, Screen, StyleBook, V, events::Dispatch, styles,
+    tree::Tree, value::Session,
 };
 use blitz_dom::{
     BaseDocument, DocGuard, DocGuardMut, Document, DocumentConfig, EventDriver, UserAgentStylesheet,
@@ -17,7 +17,7 @@ use std::{
 
 pub(crate) struct App {
     pub dom: BaseDocument,
-    pub cx: Cx,
+    pub cx: Session,
     tree: Tree,
     root: V,
     space_down: Option<blitz_dom::NodeId>,
@@ -42,7 +42,7 @@ impl App {
             net_provider: Some(std::sync::Arc::new(Offline)),
             ..Default::default()
         });
-        let cx = Cx::default();
+        let cx = Session::default();
         cx.width.set(screen.width);
         cx.height.set(screen.height);
         let root = (program.start)(&cx)?;
