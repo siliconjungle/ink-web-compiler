@@ -9,12 +9,15 @@ import {Variables, scopeList} from './styles/variables.mjs';
 import {vector, location, quote, float, id} from './styles/common.mjs';
 import {compileSelectors,scopeParent} from './styles/selectors.mjs';
 import {media, mediaRule} from './styles/media.mjs';
+import {containerQuery} from './styles/container.mjs';
 import {activeRules,supportsImport} from './styles/supports.mjs';
 import {radialShapeGrammar} from './styles/shapes.mjs';
 import {markerGrammar} from './styles/typography.mjs';
 import {imageGrammar} from './styles/image-set.mjs';
 
 class Compiler extends Variables {
+  containers=[];
+  nextContainer=0;
   declarations(nodes, context, keyframes = false) {
     const groups = [];
     for (const node of nodes) {
@@ -58,6 +61,21 @@ class Compiler extends Variables {
     const type = node.name.toLowerCase();
     const args = node.prelude?.children ?? [];
     const children = node.block?.children;
+    if (type==='container') {
+      const index=this.nextContainer++;
+      const query=containerQuery(this,node,index);
+      this.count.conditions++;
+      this.containers.push(index);
+      try {
+        const contents=this.rules(children,parent,false,scoped);
+        return 'css::Rule::Container('+query+', '+contents+')';
+      } finally {
+        this.containers.pop();
+      }
+    }
+    if (this.containers.length && ['font-face','keyframes'].includes(type)) {
+      this.error(node,'Cannot condition a global definition on a query container');
+    }
     if (type === 'font-face') return fontFace(this,node,parent);
     if (type === 'scope') {
       this.check(children && (args.length===0 || args.length===1 && args[0].type==='Scope'),
@@ -130,12 +148,13 @@ class Compiler extends Variables {
       this.check(parent,pending[0],'Declaration outside a rule');
       for (const group of this.declarations(pending,parent.scope)) {
         let selectors = parent.selectors;
-        if (group.guards.length) {
+        if (group.guards.length || this.containers.length) {
           const list = {...parent.list,children:parent.list.children.map(sel => {
             const children = [...sel.children], last = children.at(-1);
             const pseudo = last?.type === 'PseudoElementSelector' || last?.type === 'PseudoClassSelector' &&
               ['before','after'].includes(last.name.toLowerCase());
             const guards = group.guards.map(guard=>({type:'PseudoClassSelector',name:'where',children:[guard]}));
+            for (const index of this.containers) guards.push({type:'ContainerGuard',index,pseudo});
             children.splice(children.length-Number(pseudo),0,...guards);
             return {...sel,children};
           })};

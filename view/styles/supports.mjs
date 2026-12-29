@@ -18,17 +18,17 @@ function declaration(probe,node) {
   const key=ident.decode(node.property).toLowerCase();
   const prop=aliases.get(key) ?? key;
   if (prop.startsWith('--')) return prop.length>2;
-  if (!longhands.has(prop) && !shorthands.has(prop)) return false;
+  if (!longhands.has(prop) && !shorthands.has(prop) && prop!=='container') return false;
   // The CPU backend currently discards the backdrop filter argument.
   if (prop==='backdrop-filter') return false;
   if (node.value?.type !== 'Value') return false;
   const tokens=node.value.children;
+  // Size predicates use the host's content boxes. Relative lengths in
+  // ordinary property values still go through Stylo's missing size hook.
+  if (has(tokens,n=>n.type==='Dimension' && /^cq(w|h|i|b|min|max)$/i.test(n.unit))) return false;
   // A spanner disables the column layout for its parent in the pinned
   // engine. Avoid enabling a multi-column enhancement that requires one.
   if (prop==='column-span' && id(tokens[0])==='all') return false;
-  // Containment affects positioning, but Blitz does not expose a query
-  // container's size to Stylo. Do not choose a container-query enhancement.
-  if (prop==='container-type' && id(tokens[0])!=='normal') return false;
   // Vello CPU treats luminance masks as alpha masks.
   if (['mask','mask-mode','mask-type'].includes(prop) && tokens.some(n=>id(n)==='luminance')) return false;
   // Only one filter node is executed. Color-matrix and component-transfer

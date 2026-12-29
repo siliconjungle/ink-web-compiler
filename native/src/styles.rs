@@ -4,6 +4,8 @@
 //! templates independent of a document's style lock so a view can be mounted
 //! more than once. Only the document-owned copies use Servo's shared lock.
 
+#[path = "styles/container.rs"]
+pub mod container;
 #[path = "styles/dynamic.rs"]
 pub mod dynamic;
 
@@ -90,6 +92,7 @@ pub enum Rule {
     Scope(Option<Selectors>, Option<Selectors>, Vec<Rule>, u32, u32),
     Order(Vec<LayerName>, u32, u32),
     Media(fn(&Media) -> bool, Vec<Rule>),
+    Container(container::Query, Vec<Rule>),
     Font(Box<font::Descriptors>, u32, u32),
     Keyframes(&'static str, Vec<Frame>, u32, u32),
 }
@@ -199,7 +202,8 @@ fn focus_name() -> QualName {
 pub fn attribute(name: &str, lower: &str, any_namespace: bool, operation: AttrTest) -> Part {
     use selectors::attr::{AttrSelectorWithOptionalNamespace, NamespaceConstraint};
     Part::AttributeOther(Box::new(AttrSelectorWithOptionalNamespace {
-        namespace: (any_namespace && lower != FOCUS_NAME).then_some(NamespaceConstraint::Any),
+        namespace: (any_namespace && !matches!(lower, FOCUS_NAME | container::NAME))
+            .then_some(NamespaceConstraint::Any),
         local_name: name.into(),
         local_name_lower: lower.into(),
         operation,
@@ -432,6 +436,12 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media, device: &Device
                 rules: CssRules::new(rules(children, lock, media, device), lock),
                 source_location: location(*line, *col),
             })),
+            Rule::Container(_, children) => {
+                // Guards live on the subject selectors. Their positions in
+                // the cascade, including layer order, must stay unchanged.
+                result.extend(rules(children, lock, media, device));
+                continue;
+            }
             Rule::Media(matches, children) => {
                 if matches(media) {
                     result.extend(rules(children, lock, media, device));
@@ -823,7 +833,9 @@ fn uses_relatives(rules: &[Rule]) -> bool {
                 || end.as_ref().is_some_and(has_relatives)
                 || uses_relatives(children)
         }
-        Rule::Media(_, children) | Rule::Layer(_, children, ..) => uses_relatives(children),
+        Rule::Media(_, children) | Rule::Layer(_, children, ..) | Rule::Container(_, children) => {
+            uses_relatives(children)
+        }
         _ => false,
     })
 }

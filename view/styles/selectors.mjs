@@ -61,6 +61,9 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
         continue;
       }
       switch (node.type) {
+        case 'ContainerGuard':
+          parts.push('css::container::guard('+node.index+', '+node.pseudo+')');
+          break;
         case 'NestingSelector':
           ctx.check(parent, node, 'Nesting selector requires an enclosing rule');
           parts.push(parent === scopeParent ? 'css::Part::ParentSelector' : 'css::Part::Is(' + parent + ')');

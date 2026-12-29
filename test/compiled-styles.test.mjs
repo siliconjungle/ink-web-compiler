@@ -96,6 +96,89 @@ test('local imports preserve conditional layers, source order, resource scope an
     e.location.filename===join(folder,'sheets/short.css') && e.location.line===2);
 });
 
+function containerHtml() {
+  const source=[
+    '<style>',
+    ':root {font-size:16px; --wide:74px} body {margin:0;background:white}',
+    '#host {container-name:deck outer; container-type:size; width:100%; height:140px; position:relative;',
+    ' box-sizing:border-box; border:4px solid black; padding:6px; font-size:20px}',
+    '#host::after {content:"";position:absolute;left:12px;top:8px;width:14px;height:12px;background:red}',
+    '#host::before {content:"";position:absolute;left:52px;top:8px;width:14px;height:12px;background:red}',
+    '#inner {position:absolute;left:12px;top:24px;container:card / inline-size; width:90px;height:54px}',
+    '#item {width:20px;height:12px;background:#aa0000}',
+    '#strong {width:33px;height:4px} #other{width:15px;height:4px}',
+    '#moving {position:absolute;top:84px;left:12px;width:24px;height:10px;transition:width 1s linear}',
+    '@supports (container-type:inline-size) {',
+    ' @container deck (min-width:10em) and (height = 120px) and (orientation:landscape) {',
+    '   #host::after {background:#0088ff} #host::before {content:none} #inner {width:164px}',
+    ' }',
+    ' @container outer (aspect-ratio >= 5/3) {',
+    '   @container card (10rem <= inline-size < 170px) { #item {width:var(--wide);background:#10b070} }',
+    ' }',
+    '}',
+    '@container (block-size > 80px) {#item {height:24px}}',
+    '@container (width >= 170px) { #item {background:orange} }',
+    '@container Deck (width > 100px) { #item {height:1px} }',
+    '@container (inline-size >= 0px) {.strong {width:93px} #other {width:88px}}',
+    '@container not (width > 0px) {#other{height:40px}}',
+    '@container deck not (width < 200px) {#moving{width:124px} #host{height:99px}}',
+    '@layer lower { @container deck (200px = width) {#inner{width:120px}} }',
+    '#item[*|ink-container-match] {width:7px} #strong[*|ink-container-match] {height:8px}',
+    '</style><section id="host"><div id="moving"></div><div id="inner"><div id="item"></div>',
+    '<div id="strong" class="strong" ink-container-match="d0"></div></div></section><div id="other"></div>',
+  ].join('\n');
+  return compileView('cards.html',{source});
+}
+
+function containerTsx() {
+  const css=[
+    'body{margin:0;background:white} button{position:absolute;left:0;top:80px}',
+    '#frame{container:panel / inline-size;font-size:20px}',
+    '#enter{height:5px;width:10px} @container panel (width >= 101px){#enter{width:50px;transition:width 1s linear}}',
+    '#child{height:20px;width:22px;background:red; @container panel (width >= calc(5em + 1px)) {width:55px;background:blue}}',
+    '#v{writing-mode:vertical-rl;container:turn / inline-size;width:75px;height:125px;position:absolute;top:0;left:130px}',
+    '#vchild{width:10px;height:18px;background:orange}',
+    '@container turn (inline-size >= 125px){#vchild{width:23px}}',
+    '@container turn (height >= 125px){#vchild{height:48px;background:lime}}',
+    '@container turn (width > 0px){#vchild{height:36px}}',
+    '@container turn ((block-size > 0px) or (inline-size > 0px)){#vchild{height:31px}}',
+  ].join('\n');
+  const source=[
+    'import {useState} from "react";',
+    'export default function Tile(){ const [step,update]=useState(0);',
+    ' return <main><style>{'+JSON.stringify(css)+'}</style>',
+    ' <button id="flip" onClick={()=>update((step+1)%4)}>Switch</button>',
+    ' {step===2 ? <div id="empty"/> : <section id="frame" style={{width:100+step}}><div id="child"/><div id="enter"/></section>}',
+    ' <div id="v"><div id="vchild"/></div></main>',
+    '}',
+  ].join('\n');
+  return compileView('containers.tsx',{source});
+}
+
+test('container conditions become typed guards on each subject including pseudo-elements',()=>{
+  const {rust}=containerHtml();
+  assert.match(rust,/css::Rule::Container\(css::container::Query/);
+  assert.match(rust,/css::container::guard\(0, true\)/);
+  assert.match(rust,/css::container::guard\(0, false\)/);
+  assert.match(rust,/q\.em \* 10f32/);
+  assert.match(rust,/q\.rem \* 10f32/);
+  assert.match(rust,/200f32 == q\.width/);
+  assert.match(rust,/!\(q\.width < 200f32\)/);
+  assert.doesNotMatch(rust,/@container|@supports/);
+  const nested=containerTsx().rust;
+  assert.match(nested,/css::container::Axis::Block, css::container::Axis::Inline/);
+  assert.match(nested,/css::media_length\(/);
+  assert.equal(compileStyles('@supports (width:calc(1cqi + 2px)){a{width:4px}}').rules,0);
+  assert.equal(compileStyles('@supports (container:outer / size){a{width:4px}}').rules,1);
+  for (const input of ['@container style(--open:1) {p{width:1px}}',
+    '@container (max-width:25%) {p{height:2px}}','@container foo (display:flex) {a{color:blue}}',
+    '@container (max-height:2em) {p{--x:100px}}','@container (100px < width > 200px){p{color:red}}',
+    '@container (width == 50px) {p{width:1px}}','@container (width = 50px = 0) {p{width:1px}}',
+    '@container (width>5px) {@keyframes fade {to {opacity:0}}}','@container (min-orientation:portrait) {}']) {
+    assert.throws(()=>compileStyles(input),WebDiagnostic,input);
+  }
+});
+
 function liveProgram() {
   const source = [
     'import {useState} from "react";',
@@ -658,7 +741,8 @@ test('contained layout and clipped text use direct properties without a raw fall
   assert.match(code,/css::v::ContainerName\(vec!\[css::CustomIdent\("Card"/);
   assert.match(code,/css::v::BorderSideWidth::from_px\(css::fraction/);
   assert.match(compileInline('container:inherit').rust,/css::Id::ContainerType, css::Wide::Inherit/);
-  assert.equal(compileStyles('@supports (container-type:inline-size) {div{height:12px}}').rules,0);
+  assert.equal(compileStyles('@supports (container-type:inline-size) {div{height:12px}}').rules,1);
+  assert.equal(compileStyles('@supports (container-type:scroll-state) {div{height:12px}}').rules,0);
   for (const css of ['container:and / size','container-name:not','container-name:A or','container-type:size inline-size',
     'contain:strict paint','scrollbar-color:blue','zoom:-10%','outline-offset:calc(1px + 2)',
     'border-width:calc(10% + 2px)','border:calc(1em / 2) solid']) assert.throws(()=>compileInline(css),WebDiagnostic,css);
@@ -976,7 +1060,7 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
-    code.push('mod dynamic_view; mod imported_view; mod image_view;');
+    code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
@@ -984,6 +1068,8 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     writeFileSync(join(tmp,'src/dynamic_view.rs'),liveProgram().rust);
     writeFileSync(join(tmp,'src/imported_view.rs'),importedProgram(tmp).rust);
     writeFileSync(join(tmp,'src/image_view.rs'),imageProgram(tmp).rust);
+    writeFileSync(join(tmp,'src/cards.rs'),containerHtml().rust);
+    writeFileSync(join(tmp,'src/container_tsx.rs'),containerTsx().rust);
     const out = execFileSync('cargo',['run','--quiet','--locked','--jobs','1'],{
       cwd:tmp, timeout:700_000, encoding:'utf8', maxBuffer:8_000_000,
       env:{...process.env,CARGO_TARGET_DIR:resolve(process.env.CARGO_TARGET_DIR ?? join(native,'target'))},
@@ -1026,6 +1112,60 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        use ink_web_render::{Screen,View};
+        let screen=Screen {width:219,height:160,scale:1.,dark:false};
+        let mut view=View::new(cards::program(),screen)?;
+        let bounds=|view:&View,id|->(f64,f64) {
+            let r=&view.inspect(id).unwrap()[0];
+            (r.width,r.height)
+        };
+        for (width,scale,wide) in [(219,1.,false),(220,1.,true),(260,2.,true),(219,2.,false),(220,2.,true)] {
+            view.resize(Screen {width,scale,..screen})?;
+            let frame=view.paint(true)?;
+            assert_eq!(bounds(&view,"#host"),(width as f64,140.),"ordinary subjects cannot query themselves");
+            assert_eq!(bounds(&view,"#inner"),(if wide {164.} else {90.},54.),"content width at {width}");
+            assert_eq!(bounds(&view,"#item"),(if wide {74.} else {20.},24.),"nested queries at {width}");
+            assert_eq!(bounds(&view,"#strong"),(33.,8.),"strong specificity, authored attribute");
+            assert_eq!(bounds(&view,"#other"),(15.,4.),"outside query container");
+            for (x,y,color) in [(20.,16.,if wide {[0,136,255]} else {[255,0,0]}),
+                (60.,16.,if wide {[255;3]} else {[255,0,0]}),
+                (20.,32.,if wide {[16,176,112]} else {[170,0,0]})] {
+                let i=4*((y*scale) as usize *frame.width as usize+(x*scale) as usize);
+                assert_eq!(&frame.rgba[i..i+3],&color,"generated pseudo and nested fill at {width}, {y}");
+            }
+        }
+        for (wait,expected) in [(0,24.),(250,49.),(250,74.),(500,124.)] {
+            view.advance(wait)?;
+            assert_eq!(bounds(&view,"#moving").0,expected,"query transition at {expected}");
+        }
+        let mut initial=View::new(cards::program(),Screen {width:220,..screen})?;
+        assert_eq!(bounds(&initial,"#moving").0,124.,"first layout has no previous style");
+        let frame=initial.paint(true)?;
+        let i=4*(16*frame.width as usize+60);
+        assert_eq!(&frame.rgba[i..i+3],&[255;3],"unmatched generated content removed on first layout");
+    }
+    {
+        use ink_web_render::{Action,Screen,View};
+        let mut view=View::new(container_tsx::program(),Screen {width:220,height:140,scale:1.,dark:false})?;
+        for step in [0,1,2,3,0] {
+            let frame=view.paint(true)?;
+            let vertical=&view.inspect("#vchild")?[0];
+            assert_eq!((vertical.width,vertical.height),(23.,48.),"vertical axes");
+            let i=4*((vertical.y as usize+6)*frame.width as usize+vertical.x as usize+5);
+            assert_eq!(&frame.rgba[i..i+3],&[0,255,0]);
+            let child=view.inspect("#child")?;
+            if step==2 {
+                assert!(child.is_empty());
+            } else {
+                assert_eq!(child[0].width,if step==0 {22.} else {55.});
+                assert_eq!(view.inspect("#enter")?[0].width,if step==3 {50.} else {10.},"transition on remount {step}");
+            }
+            let i=4*(5*frame.width as usize+10);
+            assert_eq!(&frame.rgba[i..i+3], &[[255,0,0],[0,0,255],[255;3],[0,0,255]][step]);
+            view.dispatch(&Action::Click{selector:"#flip".to_owned()})?;
+        }
+    }
     {
         use ink_web_render::{Screen,View};
         let screen=Screen {width:20,height:80,scale:1.,dark:false};

@@ -22,6 +22,7 @@ pub(crate) struct App {
     root: V,
     space_down: Option<blitz_dom::NodeId>,
     focus_ring: styles::FocusRing,
+    containers: styles::container::Queries,
     book: StyleBook,
     error: Option<String>,
     start: Option<Instant>,
@@ -55,6 +56,7 @@ impl App {
             dom,
             cx,
             root,
+            containers: styles::container::Queries::new(&book.sheet),
             book,
             error: None,
             tree: Tree::default(),
@@ -103,6 +105,7 @@ impl App {
                 let focus_changed = self.focus_ring.sync(&mut self.dom);
                 if event || changed || focus_changed {
                     styles::invalidate_relatives(&mut self.dom, &self.book.sheet);
+                    changed |= self.containers.settle(&mut self.dom)?;
                 }
                 return Ok(changed || focus_changed);
             }
@@ -117,6 +120,7 @@ impl App {
                 styles::attach(&mut self.dom, self.tree.owner(), &self.book.sheet)?;
                 resize = false;
             }
+            self.containers.settle(&mut self.dom)?;
             self.cx
                 .commit(|| self.tree.attach_refs(&self.cx, &mut self.dom))?;
         }
@@ -159,6 +163,7 @@ impl App {
         if pending {
             self.driver().flush_pending_events()
         }
+        let queries_changed = self.containers.settle(&mut self.dom)?;
         self.tree.sync_refs(&self.cx, &self.dom)?;
         let timer = self.cx.run_timer()?;
         let changed = self.refresh(pending)?;
@@ -169,7 +174,7 @@ impl App {
                 .and_then(|ms| start.checked_add(Duration::from_millis(ms)));
             self.alarm.schedule(next, ctx.waker())?;
         }
-        Ok(pending || timer || changed)
+        Ok(pending || timer || changed || queries_changed)
     }
 }
 impl Document for App {

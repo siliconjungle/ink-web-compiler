@@ -47,9 +47,50 @@ function forgivingList() {
   return this.createSingleNodeList({type:'SelectorList',loc:this.getLocation(start,this.tokenStart),children});
 }
 
+// css-tree 3.2 recognises a bare "=" comparison but leaves the delimiter
+// unconsumed. Parse just that production, preserving term locations in both
+// directions and ignoring any comparisons nested inside a function.
+function equalityRange(parser,kind,regular) {
+  const end=parser.getBlockTokenPairIndex(parser.tokenIndex);
+  let equality=false;
+  for (let i=parser.tokenIndex+1;i<end;i++) {
+    const token=parser.getTokenType(i);
+    if (parser.isBlockOpenerTokenType(token)) {
+      i=parser.getBlockTokenPairIndex(i);
+      if (i<0) break;
+    } else if (token===T.Delim) {
+      const n=i-parser.tokenIndex;
+      if (parser.isDelim(60,n) || parser.isDelim(62,n)) break;
+      if (parser.isDelim(61,n)) { equality=true; break; }
+    }
+  }
+  if (!equality) return regular.call(parser,kind);
+  const term=()=>{
+    parser.skipSC();
+    if (parser.tokenType===T.Ident) return parser.Identifier();
+    if (parser.tokenType===T.Dimension) return parser.Dimension();
+    if (parser.tokenType===T.Number) return parser.isDelim(47,parser.lookupOffsetNonSC(1)) ? parser.Ratio() : parser.Number();
+    if (parser.tokenType===T.Function) return parser.Function(parser.readSequence,parser.scope.Value);
+    parser.error('Expected a feature name or value');
+  };
+  const start=parser.tokenStart;
+  parser.eat(T.LeftParenthesis);
+  const left=term();
+  parser.skipSC();
+  if (!parser.isDelim(61)) parser.error('Expected "="');
+  parser.next();
+  const middle=term();
+  parser.skipSC();
+  parser.eat(T.RightParenthesis);
+  return {type:'FeatureRange',kind,left,leftComparison:'=',middle,rightComparison:null,right:null,
+    loc:parser.getLocation(start,parser.tokenStart)};
+}
+
 let nesting;
 function nestedParser() {
   return nesting ??= fork(config => {
+    const range=config.node.FeatureRange.parse;
+    config.node.FeatureRange.parse=function(kind) { return equalityRange(this,kind,range); };
     for (const key of ['is','where']) config.pseudo[key]={parse:forgivingList};
     // A scope block accepts declaration runs between qualified rules even
     // when it appears at the top level of a stylesheet.
@@ -113,13 +154,14 @@ export function raiseStyles(source, options = {}) {
   let nested = false, recovered=false;
   const groups = new Map();
   parser.walk(ast,function(node) {
+    if (node.type==='FeatureRange' && node.leftComparison==='=') nested=true;
     if (node.type === 'Rule' && this.rule || node.type === 'Atrule' && node.name.toLowerCase()==='scope') nested = true;
     if (node.type === 'SelectorList' && node.children.some(child=>child.type==='Raw')) recovered=true;
     if (node.type==='Function' && node.name.toLowerCase()==='supports' &&
         this.atrule?.name.toLowerCase()==='import' && node.children.first?.type==='Condition') nested=true;
-    if (node.type === 'Condition' && ['media','supports'].includes(node.kind)) {
+    if (node.type === 'Condition' && ['media','container','supports'].includes(node.kind)) {
       node.children.forEach(child => {
-        if (child.type === 'Condition') groups.set(child.loc.start.offset,node.kind === 'media' ?
+        if (child.type === 'Condition') groups.set(child.loc.start.offset,node.kind !== 'supports' ?
           'Number, dimension, ratio or identifier is expected' : 'Identifier is expected');
         if (child.type === 'GeneralEnclosed' && node.kind==='supports' && child.function) {
           groups.set(child.loc.start.offset+child.function.length+1,'Unknown feature '+child.function+'()');
