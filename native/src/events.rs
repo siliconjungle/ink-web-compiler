@@ -61,6 +61,10 @@ impl Cx {
                 );
             }
         }
+        if element.name.local == local_name!("img") {
+            let source = element.attr(local_name!("src")).unwrap_or_default();
+            let _ = self.set(target, "currentSrc", self.string(source));
+        }
         let _ = self.set(target, "dataset", dataset);
         target
     }

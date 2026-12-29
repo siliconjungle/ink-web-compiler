@@ -46,6 +46,7 @@ pub(crate) enum Data {
         Vec<(String, String)>,
     ),
     Text(String),
+    ImageHint(&'static str, crate::images::Hint),
     Error {
         name: &'static str,
         message: V,
@@ -119,7 +120,7 @@ impl Cx {
                 continue;
             }
             match heap.items[i].as_ref().expect("dangling view value") {
-                Data::Text(_) | Data::Style(_) | Data::MixedStyle(..) => (),
+                Data::Text(_) | Data::ImageHint(..) | Data::Style(_) | Data::MixedStyle(..) => (),
                 Data::Object(o) | Data::Namespace(o) => roots.extend(o.values().copied()),
                 Data::Array(a) => roots.extend_from_slice(a),
                 Data::Keyed(records) => records.borrow().roots(&mut roots),
@@ -233,7 +234,8 @@ impl Cx {
         matches!(self.data(value), Some(Data::Function { .. }))
     }
     pub fn is_string(&self, value: V) -> bool {
-        matches!(value, V::Lit(_)) || matches!(self.data(value), Some(Data::Text(_)))
+        matches!(value, V::Lit(_))
+            || matches!(self.data(value), Some(Data::Text(_) | Data::ImageHint(..)))
     }
     pub fn ty(&self, v: V) -> &'static str {
         match v {
@@ -243,7 +245,7 @@ impl Cx {
             V::Null => "object",
             V::Lit(_) => "string",
             V::Id(_) => match self.data(v) {
-                Some(Data::Text(_)) => "string",
+                Some(Data::Text(_) | Data::ImageHint(..)) => "string",
                 Some(Data::Function { .. }) => "function",
                 _ => "object",
             },
@@ -255,9 +257,11 @@ impl Cx {
             V::Bool(b) => b,
             V::Num(x) => x != 0. && !x.is_nan(),
             V::Lit(s) => !s.is_empty(),
-            V::Id(i) => {
-                !matches!(&self.heap.borrow().items[i], Some(Data::Text(s)) if s.is_empty())
-            }
+            V::Id(i) => match &self.heap.borrow().items[i] {
+                Some(Data::Text(s)) => !s.is_empty(),
+                Some(Data::ImageHint(s, _)) => !s.is_empty(),
+                _ => true,
+            },
         }
     }
     pub fn text(&self, v: V) -> String {
@@ -272,6 +276,7 @@ impl Cx {
             V::Lit(l) => l.to_owned(),
             V::Id(_) => match self.data(v) {
                 Some(Data::Text(s)) => s,
+                Some(Data::ImageHint(s, _)) => s.to_string(),
                 Some(Data::Error { name, message }) => {
                     let details = self.text(message);
                     if details.is_empty() {
@@ -599,7 +604,7 @@ impl Cx {
         }
         let name = self.text(self.get(ctor, "name")?);
         let yes = match self.data(v) {
-            None | Some(Data::Text(_)) => false,
+            None | Some(Data::Text(_) | Data::ImageHint(..)) => false,
             _ if name == "Object" => true,
             Some(Data::Error { name: kind, .. }) => name == "Error" || name == kind,
             Some(Data::Array(_)) => name == "Array",

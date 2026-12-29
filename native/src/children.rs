@@ -75,7 +75,7 @@ impl Cx {
                 Ok(())
             }
             Some(Data::Function { .. }) => Ok(()),
-            Some(Data::Element { .. } | Data::Text(_)) => visit(v, &path),
+            Some(Data::Element { .. } | Data::Text(_) | Data::ImageHint(..)) => visit(v, &path),
             Some(_) => Err("Objects are not valid as children".into()),
             None => visit(
                 if v.nullish() || matches!(v, V::Bool(_)) {

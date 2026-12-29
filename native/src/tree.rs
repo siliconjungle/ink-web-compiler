@@ -18,6 +18,7 @@ struct Node {
     attrs: IndexMap<String, String>,
     handlers: HashMap<String, V>,
     reference: V,
+    image: crate::images::Source,
     inline: Option<InlineStyle>,
     dynamic: IndexMap<String, String>,
     children: Vec<Node>,
@@ -225,6 +226,11 @@ impl Node {
                 _ => (),
             }
             let key = attr(&k, self.svg);
+            if matches!(key.as_str(), "srcset" | "media" | "sizes")
+                && let Some(Data::ImageHint(_, hint)) = cx.data(v)
+            {
+                self.image.insert(hint);
+            }
             let value = match v {
                 V::Bool(b)
                     if !key.starts_with("data-")
@@ -248,6 +254,32 @@ impl Node {
             self.attrs.insert(key, value);
         }
         Ok(())
+    }
+    fn select_images(&mut self, media: &styles::Media, source: Option<crate::images::Source>) {
+        if self.tag == "img" {
+            let inputs = source.unwrap_or(self.image);
+            let fallback = if source.is_some() {
+                None
+            } else {
+                self.attrs.get("src").map(String::as_str)
+            };
+            if let Some((url, _)) = inputs.select(media, fallback) {
+                self.attrs.insert("src".into(), url.to_string());
+            }
+        }
+        let mut first = None;
+        for child in &mut self.children {
+            if self.tag == "picture"
+                && child.tag == "source"
+                && first.is_none()
+                && child
+                    .image
+                    .eligible(media, child.attrs.get("type").map(String::as_str))
+            {
+                first = Some(child.image);
+            }
+            child.select_images(media, first);
+        }
     }
     fn wrap(tag: &str, children: Vec<Node>) -> Node {
         Node {
@@ -414,6 +446,10 @@ impl Tree {
         let mut fresh = Vec::new();
         cx.hooks.borrow_mut().start();
         cx.expand(element, "", 0, false, &mut fresh, 0)?;
+        let media = styles::Media::from_document(dom);
+        for node in &mut fresh {
+            node.select_images(&media, None);
+        }
         let doc = if fresh.len() == 1 && fresh[0].tag == "html" {
             fresh
         } else {

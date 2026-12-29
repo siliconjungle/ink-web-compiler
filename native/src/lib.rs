@@ -9,6 +9,7 @@ mod classes;
 mod collections;
 mod events;
 mod hooks;
+mod images;
 mod methods;
 mod mount;
 mod refs;

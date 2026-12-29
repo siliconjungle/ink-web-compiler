@@ -1,0 +1,14 @@
+<!doctype html>
+<style>
+  body { margin:0 }
+  img { display:block; width:80px; height:40px }
+</style>
+<picture>
+  <source type="image/not-a-real-codec" srcset="unsupported.svg">
+  <source media="(width &lt;= 400px)" srcset="sea.svg 2x, fern.svg 1x">
+  <source type="image/svg+xml" srcset="clay.svg">
+  <img id="art" src="fern.svg" alt="Art">
+</picture>
+<img id="sized" srcset="width-140.svg 140w, width-420.svg 420w, width-840.svg 840w"
+     sizes="(max-width: 400px) calc(50vw - 60px), 50vw" src="sea.svg" alt="Size">
+<img id="density" src="clay.svg" srcset="sea.svg 2x" alt="Density">

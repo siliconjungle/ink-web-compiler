@@ -42,7 +42,7 @@ function length(ctx,node) {
   return float(ctx.pixels(node,false));
 }
 
-function mediaOperand(ctx,node,feature) {
+export function mediaOperand(ctx,node,feature) {
   if (id(node)) {
     ctx.check(id(node) === feature,node,'Expected a value for the media feature');
     return features.get(feature);

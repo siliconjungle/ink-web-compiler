@@ -1,7 +1,7 @@
 // These are small, original standards probes. docs/layout-tests.md lists
 // the relevant specifications, related WPT cases and browser comparison.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
 import {compileView, renderView} from '../view.mjs';
 import {createRequire} from 'node:module';
 import {after, before, test} from 'node:test';
@@ -77,7 +77,20 @@ function samples(png, width, height, scale, points, lines = []) {
   });
 }
 
+const pictureBoxes={'#art':[0,0,80,40],'#sized':[0,40,80,40],'#density':[0,80,80,40]};
 const cases = [
+  {
+    title:'responsive images choose the first matching source and width candidate', file:'picture',
+    width:400, boxes:pictureBoxes, points:[[18,20,'25764b'],[36,60,'25764b'],[60,100,'bd5331']],
+  },
+  {
+    title:'responsive images switch source after a live resize', file:'picture',
+    width:400,resize:680, boxes:pictureBoxes, points:[[18,20,'bd5331'],[36,60,'bd5331'],[60,100,'bd5331']],
+  },
+  {
+    title:'responsive images select dense candidates for the same CSS box', file:'picture',
+    width:400,scale:2,boxes:pictureBoxes,points:[[18,20,'18599b'],[36,60,'bd5331'],[60,100,'18599b']],
+  },
   {
     title: 'flex growth, grid gaps and spanning tracks', file: 'tracks',
     boxes: {
@@ -129,10 +142,11 @@ async function chromiumFrame(filename, selectors, {width, height, resize, scale,
   const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: scale,
     colorScheme: dark ? 'dark' : 'light'});
   try {
-    await page.setContent(readFileSync(filename, 'utf8'));
+    await page.goto(pathToFileURL(filename).href);
     if (resize) await page.setViewportSize({width: resize, height});
     const elements = await page.evaluate(async names => {
       await document.fonts.ready;
+      await Promise.all([...document.images].map(img=>img.decode()));
       return Object.fromEntries(names.map(name => [name, Array.from(document.querySelectorAll(name), node => {
         const {x, y, width, height} = node.getBoundingClientRect();
         return {x, y, width, height, text: node.textContent};

@@ -1,6 +1,7 @@
 // Native code generation for the Ink web source representation. No source
 // expressions, closure bodies or handler strings are evaluated by the host.
 import {ts} from '@ink/web-syntax';
+import {imageType} from './images.mjs';
 import {WebDiagnostic} from '@ink/web-ir';
 import {decodeHTMLStrict} from 'entities';
 
@@ -275,6 +276,16 @@ export class Generator {
     }
     if (intrinsic && ['script','iframe','embed','object'].includes(tagName.getText()))
       this.fail(node,`<${tagName.getText()}> cannot execute in a native view`);
+    const nativeTag=intrinsic && textOf(tagName);
+    const resource=(key,text)=>{
+      if (!nativeTag) return literal(text);
+      const file=node.getSourceFile().fileName;
+      if (key==='src' && ['input','img','source'].includes(nativeTag) || nativeTag==='image' && ['href','xlinkHref','xlink:href'].includes(key))
+        return literal(this.graph.resource(text,file));
+      const mime=nativeTag==='source' && start.attributes.properties.find(p=>p.name && textOf(p.name)==='type')?.initializer;
+      const skip=mime && ts.isStringLiteral(mime) && !imageType(mime.text);
+      return this.graph.imageProperty(file,nativeTag,key,text,skip)??literal(text);
+    };
     const props=this.uid('props'), type=this.uid('tag');
     const factory=this.uid('factory'),owner=this.uid('owner'),keySlot=this.uid('key');
     let code='{';
@@ -293,12 +304,20 @@ export class Generator {
       if (p.initializer) {
         const value=p.initializer;
         if (ts.isStringLiteral(value)) {
-          let text=decodeHTMLStrict(value.text);
-          if (intrinsic && key==='src' && ['img','source','input'].includes(textOf(tagName))) text=this.graph.resource(text,node.getSourceFile().fileName);
-          val=literal(text);
+          val=resource(key,decodeHTMLStrict(value.text));
         } else if (ts.isJsxExpression(value)) {
           if (!value.expression) this.fail(p,'Expected a value for the property');
-          if (intrinsic && key==='style' && !ns && (!classic || ['React.createElement','h'].includes(options.factory))) {
+          if (nativeTag && ['source','img','image','input'].includes(nativeTag) &&
+              ['src','srcset','media','sizes','href','xlinkhref','xlink:href'].includes(key.toLowerCase())) {
+            const lower=node=>{
+              const value=peel(node);
+              if (ts.isStringLiteralLike(value)) return resource(key,value.text);
+              if (ts.isConditionalExpression(value))
+                return `if cx.truth(${this.expr(value.condition,scope)}) { ${lower(value.whenTrue)} } else { ${lower(value.whenFalse)} }`;
+              return this.expr(value,scope,key);
+            };
+            val=lower(value.expression);
+          } else if (intrinsic && key==='style' && !ns && (!classic || ['React.createElement','h'].includes(options.factory))) {
             const obj=peel(value.expression);
             const inline=this.graph.inlineObject(obj);
             if (inline!==undefined) val='cx.inline_style('+inline+')';

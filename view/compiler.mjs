@@ -10,6 +10,7 @@ import {compileDynamic} from './styles/dynamic.mjs';
 import {Generator, quote} from './generate.mjs';
 import {compileStyleGraph,compileInline,raiseStyles as raiseCSS} from './styles.mjs';
 import {expandStyles} from './styles/imports.mjs';
+import {imageProperty,imageType} from './images.mjs';
 
 const hash = input => createHash('sha256').update(input).digest('hex');
 const dialects = {'.js':'javascript','.mjs':'javascript','.jsx':'jsx','.tsx':'tsx','.ts':'typescript','.mts':'typescript','.html':'html','.htm':'html','.css':'css'};
@@ -51,6 +52,9 @@ class Graph {
   read(file) {
     try {return readFileSync(file);}
     catch (err) {error(`Cannot read ${file} (${err.code})`,file);}
+  }
+  imageProperty(file,tag,key,value,skip=false) {
+    return imageProperty(this,file,tag,key,value,skip);
   }
   resource(ref,base) {
     if (!ref || ref.startsWith('#') || ref.startsWith('data:')) return ref;
@@ -157,7 +161,8 @@ class Graph {
         let value=a.value;
         if ((key==='src' && ['input','img','source'].includes(tag)) || tag==='image' && key.endsWith('href'))
           value=this.resource(value,file);
-        entries.push(`(${quote(key)},${literal(value)})`);
+        const responsive=this.imageProperty(file,tag,key,value,tag==='source'&&!imageType(attr('type')));
+        entries.push(`(${quote(key)},${responsive??literal(value)})`);
       }
       const children=(node.childNodes??[]).map(visit).filter(Boolean);
       if (children.length) entries.push(`("children",cx.array(vec![${children}]))`);

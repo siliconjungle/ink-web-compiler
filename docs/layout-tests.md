@@ -27,11 +27,16 @@ only in the reference comparison.
 
 ## Coverage
 
-[Eight cases](../test/view-layout.test.mjs) use five original HTML fixtures.
+[Eleven cases](../test/view-layout.test.mjs) use six original HTML fixtures.
 Expected coordinates come from the dimensions below. The linked Web Platform
 Tests (WPT) cover related behaviours and provide examples for further testing.
 This suite runs its own fixtures independently of the upstream WPT harness.
 
+* [Picture](../test/layout-fixtures/picture.html) tests [source selection](https://html.spec.whatwg.org/multipage/images.html#updating-the-source-set)
+  using separate local resources for art direction, width descriptors and
+  density descriptors. It checks a 400 px viewport at 1× and 2×, then
+  the effect of resizing to 680 px. A format the renderer cannot decode
+  must be skipped before reading the missing file.
 * [Tracks](../test/layout-fixtures/tracks.html) checks [flex growth](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths)
   and [flexible grid tracks](https://www.w3.org/TR/css-grid-1/#algo-find-fr-size).
   Borders, padding, gaps and a fixed item leave 288 px for flex growth in a

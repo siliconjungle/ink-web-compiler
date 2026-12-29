@@ -725,3 +725,49 @@ test('live native refs expose measured layout, edited values, focus and retained
   assert.equal(go([...seq,{type:'resize',width:460,height:460},click('#read')]),'ab/true/true/wide/200/230/35/230/35/230/B');
   assert.equal(go([...seq,click('#hide'),click('#read')]),'ab/false/false/wide/200/0/0/0/0/0/B');
 });
+
+test('TSX picture embeds candidates, switches source on state or viewport changes and skips unsupported codecs',native,t=>{
+  const project=temp(t);
+  const entry=join(project,'select.tsx');
+  const art=fill=>'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="100%" height="100%" fill="'+fill+'"/></svg>';
+  const colors=['red','orange','blue','green'];
+  for (const color of colors) writeFileSync(join(project,color+'.svg'),art(color));
+  writeFileSync(entry,`import {useRef,useState} from 'react';
+    export default function Selector() {
+      const [alt,toggle]=useState(false);
+      const [src,show]=useState("");
+      const image=useRef<HTMLImageElement>(null);
+      return <main>
+        <picture>
+          <source type="image/no-decoder" srcSet="skip.svg"/>
+          <source media="(width &lt; 500px)" srcSet={alt?'red.svg 1x, orange.svg 2x':'orange.svg 1x, red.svg 2x'}/>
+          <img ref={image} alt="icon" src={'blue.svg'} srcSet="nonexistent.svg 1x 2x, green.svg 2x" width={48} height={48}/>
+        </picture>
+        <button id="alt" onClick={()=>toggle(true)}>Toggle</button>
+        <button id="show" onClick={()=>show(image.current?.currentSrc??"")}>Read</button>
+        <output>{src}</output>
+      </main>
+    }`);
+  const view=compileView(entry);
+  assert.match(view.rust,/cx\.image_candidates/);
+  assert.match(view.rust,/cx\.image_media/);
+  const {run}=isolate(t,view);
+  rmSync(project,{recursive:true,force:true});
+  const current=(steps,scale=1)=>text(run([...steps,click('#show')],['output'],['--scale',String(scale)]),'output');
+  const data=color=>'data:image/svg+xml;base64,'+Buffer.from(art(color)).toString('base64');
+  const small={type:'resize',width:420,height:480};
+  assert.equal(current([]),data('blue'));
+  assert.equal(current([],2),data('green'));
+  assert.equal(current([small]),data('orange'));
+  assert.equal(current([small,click('#alt')]),data('red'));
+  assert.equal(current([small,click('#alt')],2),data('orange'));
+});
+
+test('responsive candidates handle commas inside URLs and reject unbundled remote sources',async()=>{
+  const {candidates}=await import('../view/images.mjs');
+  assert.deepEqual(candidates(' ,a.png, data:image/png;base64,YWJj 1.5x, x 2x 3x,b 82w 40h, bad 0w, z 3x'),[
+    {ref:'a.png',width:0,scale:1},{ref:'data:image/png;base64,YWJj',width:0,scale:1.5},
+    {ref:'b',width:82,scale:1},{ref:'z',width:0,scale:3}
+  ]);
+  assert.throws(()=>compileView('remote.html',{source:'<img srcset="https://example.org/bad.png 2x">'}),/local compiled resource/);
+});
