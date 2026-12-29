@@ -56,6 +56,9 @@ function term(ctx,node) {
     if (node.type === 'SupportsDeclaration') return declaration(probe,node.declaration);
     if (node.type === 'FeatureFunction' && node.feature.toLowerCase() === 'selector' && node.value.type === 'Selector') {
       if (has([node.value],n=>n.type==='PseudoClassSelector' && unmatched.has(n.name.toLowerCase()))) return false;
+      // A selector() support query requires every branch to be supported,
+      // including branches that :is() or :where() would normally discard.
+      probe.strictSelectors=true;
       compileSelectors(probe,{type:'SelectorList',children:[node.value]});
       return true;
     }

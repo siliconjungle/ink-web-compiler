@@ -23,9 +23,34 @@ function startsRule(parser) {
   return false;
 }
 
+// :is() and :where() recover at each top-level comma. An invalid item
+// stays Raw in the graph for regeneration and strict @supports probes.
+// A comma inside an argument, attribute or string must never end an item.
+function forgivingList() {
+  const children=this.createList(), start=this.tokenStart;
+  while (!this.eof) {
+    const index=this.tokenIndex;
+    try {
+      const selector=this.Selector();
+      this.skipSC();
+      if (this.tokenType!==T.Comma && this.tokenType!==T.RightParenthesis) this.error('Expected selector separator');
+      children.push(selector);
+    } catch (error) {
+      if (error.name!=='SyntaxError') throw error;
+      this.skip(index-this.tokenIndex);
+      children.push(this.Raw(code=>code===44 ? 1 : 0,false));
+    }
+    if (this.tokenType!==T.Comma) break;
+    this.next();
+    this.skipSC();
+  }
+  return this.createSingleNodeList({type:'SelectorList',loc:this.getLocation(start,this.tokenStart),children});
+}
+
 let nesting;
 function nestedParser() {
   return nesting ??= fork(config => {
+    for (const key of ['is','where']) config.pseudo[key]={parse:forgivingList};
     const block = config.node.Block.parse;
     config.node.Block.parse = function(style) {
       if (!style) return block.call(this,false);
@@ -65,10 +90,11 @@ export function raiseStyles(source, options = {}) {
     if (error.name === 'SyntaxError') return unit;
     throw error;
   }
-  let nested = false;
+  let nested = false, recovered=false;
   const groups = new Map();
   parser.walk(ast,function(node) {
     if (node.type === 'Rule' && this.rule) nested = true;
+    if (node.type === 'SelectorList' && node.children.some(child=>child.type==='Raw')) recovered=true;
     if (node.type === 'Condition' && ['media','supports'].includes(node.kind)) {
       node.children.forEach(child => {
         if (child.type === 'Condition') groups.set(child.loc.start.offset,node.kind === 'media' ?
@@ -83,7 +109,7 @@ export function raiseStyles(source, options = {}) {
   // Discard only that speculative failure when the subsequent parse built
   // an actual condition at that position. Keep every other diagnostic.
   if (issues.some(error=>groups.get(error.offset)!==error.message)) return unit;
-  if (!nested && !groups.size) return unit;
+  if (!nested && !groups.size && !recovered) return unit;
   return createUnit({source,filename,dialect:'css',tree:parser.toPlainObject(ast),
-    parser:{...unit.parser,nesting:'ink-style-block-v1'}});
+    parser:{...unit.parser,nesting:'ink-style-block-v1',...recovered ? {forgiving:'selectors-4'} : {}}});
 }

@@ -189,6 +189,7 @@ sources.focus = [
   '  :where(&):focus-within { width:300px }',
   '  > :is(button,input):not([disabled]):focus { width:90px }',
   '  > :is(button,input):not([disabled]):focus-visible { width:130px }',
+  '  > button[*|ink-focus-visible] {margin-left:5px}',
   '  .child { height:12px; &:not(.skip) { width:11px } }',
   '  @media (width > 500px) { .child { height:16px } }',
   '  > .child::before { content:"Before" }',
@@ -217,6 +218,49 @@ test('nested rules retain enclosing selectors and source locations through graph
     assert.throws(()=>compileStyles(invalid), WebDiagnostic,invalid);
   }
 });
+sources.selector_lists = [
+  ':is(.cell,#strong:unknown) {height:71px}',
+  ':is(.cell,#valid) {margin-left:9px}',
+  '.cell {width:20px;height:14px;margin-left:4px}',
+  ':where(.cell,::after) {height:80px}',
+  ':is( #, .cell ) {padding-left:2px}',
+  ':where(:unknown) {width:101px!important}',
+  ':is() {height:901px!important}',
+  '.cell:nth-child(2 of .eligible) {width:32px}',
+  '.cell:nth-last-child(1 of .eligible) {height:28px}',
+  '*|section[DATA-tag="ok" i][|lang|=en][*|data-list~=one] {margin-right:11px}',
+  '|section {margin-right:101px!important}',
+  'section[DATA-tag="ok" s] {margin-right:201px!important}',
+  ':is(:has(> :bad),:has(> .eligible)) {padding-top:3px}',
+  '@supports selector(:is(.cell,:bad)) { .cell {height:401px!important} }',
+  '@supports selector(:where(.cell,#)) { .cell {height:402px!important} }',
+].join('\n');
+
+test('selector list recovery is local to :is() and :where(), excluding feature tests',()=>{
+  const unit=raiseStyles(sources.selector_lists,{filename:'branches.css'});
+  validateUnit(unit);
+  assert.equal(unit.diagnostics.length,0);
+  assert.equal(unit.parser.forgiving,'selectors-4');
+  const {rust}=compileStyles(sources.selector_lists);
+  assert.match(rust,/css::never_matches\(\)/);
+  assert.match(rust,/css::Part::ID\("valid"/);
+  assert.match(rust,/css::Part::ExplicitAnyNamespace/);
+  assert.match(rust,/css::Part::ExplicitNoNamespace/);
+  assert.match(rust,/css::attribute\("DATA-tag", "data-tag", false,/);
+  assert.match(compileStyles('.x[foo\\|bar] { color:red }').rust,/local_name: "foo\|bar"/);
+  assert.doesNotMatch(rust,/unknown|strong|401f32|402f32/);
+  const recovered=compileStyles(':where(.ok, [foo="a,b"]#, .later, :invalid-branch(a,b)) { height: 2px }');
+  assert.match(recovered.rust,/Class\("ok"/);
+  assert.match(recovered.rust,/Class\("later"/);
+  assert.doesNotMatch(recovered.rust,/a,b|foo|invalid-branch/);
+  assert.equal(compileStyles('@supports selector(:is(.ok,.later)) { div{height:1px} }').rules,1);
+  for (const head of ['svg|div','[xlink|href]','.cell,:unknown',':not(.cell,:unknown)',':has(.cell,:unknown)',
+    ':nth-child(2 of .cell,:unknown)',':not(.cell,#)',':is(.ok,#), :bogus',':not()',':has()']) {
+    assert.throws(()=>compileStyles(head+' {height:3px}'),WebDiagnostic,head);
+  }
+  assert.throws(()=>compileStyles(':is(.ok,#){ width:red; }'),WebDiagnostic);
+});
+
 sources.advanced = [
   ':root { --gap: 20px }',
   '@media (width < 500px) { :root { --gap: 10px } }',
@@ -755,6 +799,27 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 fn main() -> ink_web_render::Result<()> {
     {
         let (mut d,owner,body)=base();
+        let list=add(&mut d,body,"section",&[("data-tag","OK"),("lang","en-US"),("data-list","two one")]);
+        let cells=["cell eligible","cell","cell eligible","cell eligible"].map(|class|
+            add(&mut d,list,"div",&[("class",class)]));
+        let sheet=selector_lists();
+        css::attach(&mut d,owner,&sheet)?;
+        d.resolve_at_time_origin();
+        assert_eq!(cells.map(|n|size(&d,n)),[(22.,14.),(22.,14.),(34.,14.),(22.,28.)]);
+        assert_eq!(d.resolved_style_value(cells[0],"margin-left"),"9px");
+        assert_eq!(d.resolved_style_value(list,"padding-top"),"3px");
+        assert_eq!(d.resolved_style_value(list,"margin-right"),"11px");
+        d.mutate().set_attribute(cells[1],QualName::new(None,ns!(),"class".into()),"cell eligible");
+        css::invalidate_relatives(&mut d,&sheet);
+        d.resolve_at_frame_time();
+        assert_eq!(cells.map(|n|size(&d,n)),[(22.,14.),(34.,14.),(22.,14.),(22.,28.)]);
+        d.mutate().set_attribute(cells[3],QualName::new(None,ns!(),"class".into()),"cell");
+        css::invalidate_relatives(&mut d,&sheet);
+        d.resolve_at_frame_time();
+        assert_eq!(cells.map(|n|size(&d,n)),[(22.,14.),(34.,14.),(22.,28.),(22.,14.)]);
+    }
+    {
+        let (mut d,owner,body)=base();
         let columns=add(&mut d,body,"section",&[("id","columns")]);
         let items=(0..6).map(|_|add(&mut d,columns,"div",&[])).collect::<Vec<_>>();
         let rows=[("anywhere","WWWW"),("break","WWWW"),("nowrap","WWWW"),
@@ -1060,6 +1125,8 @@ fn main() -> ink_web_render::Result<()> {
         d.resolve_at_frame_time();
         assert_eq!(size(&d,a).0,64.);
         assert_eq!(size(&d,b).0,130.);
+        assert_eq!(d.resolved_style_value(a,"margin-left"),"5px");
+        assert_eq!(d.resolved_style_value(b,"margin-left"),"0px");
         assert!(d.get_node(a).unwrap().attrs().unwrap().iter().any(|attr|attr.value=="authored"));
         ring.pointer();
         assert!(ring.sync(&mut d));

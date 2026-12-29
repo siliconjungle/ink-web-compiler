@@ -65,6 +65,9 @@ pub use style::values::specified::transform::{
 pub use style::values::{generics as g, specified as v};
 
 pub type Part = selectors::parser::Component<SelectorImpl>;
+pub type AttrTest = selectors::attr::ParsedAttrSelectorOperation<
+    <SelectorImpl as selectors::SelectorImpl>::AttrValue,
+>;
 pub type Selector = selectors::parser::Selector<SelectorImpl>;
 pub type Selectors = selectors::parser::SelectorList<SelectorImpl>;
 pub type Declarations = Vec<(P, bool)>;
@@ -112,6 +115,12 @@ pub fn selectors(parts: Vec<Selector>) -> Selectors {
     Selectors::from_iter(parts.into_iter())
 }
 
+/// Used only for a forgiving list with no valid branches. Preserve the
+/// zero specificity of Invalid without retaining any authored text.
+pub fn never_matches() -> Selector {
+    Selector::from_components(vec![Part::Invalid(Arc::new(String::new()))])
+}
+
 // Blitz currently leaves NonTSPseudoClass::FocusVisible unmatched. Keep the
 // real pseudo-class and give it a same-specificity fallback using :focus and
 // a private, namespaced flag. No author HTML attribute can set this flag.
@@ -120,6 +129,19 @@ const FOCUS_NAME: &str = "ink-focus-visible";
 
 fn focus_name() -> QualName {
     QualName::new(None, FOCUS_NS.into(), FOCUS_NAME.into())
+}
+
+/// Retain both forms of a mixed-case attribute name for the host's
+/// document-mode lookup. Even an author wildcard cannot reach the private
+/// input-modality marker. A real HTML attribute of that name stays visible.
+pub fn attribute(name: &str, lower: &str, any_namespace: bool, operation: AttrTest) -> Part {
+    use selectors::attr::{AttrSelectorWithOptionalNamespace, NamespaceConstraint};
+    Part::AttributeOther(Box::new(AttrSelectorWithOptionalNamespace {
+        namespace: (any_namespace && lower != FOCUS_NAME).then_some(NamespaceConstraint::Any),
+        local_name: name.into(),
+        local_name_lower: lower.into(),
+        operation,
+    }))
 }
 
 pub fn focus_visible() -> Part {

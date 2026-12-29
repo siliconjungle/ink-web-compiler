@@ -1,4 +1,5 @@
 import {ident} from 'css-tree';
+import {WebDiagnostic} from '@ink/web-ir';
 import {variants, pascal, vector, quote, id} from './common.mjs';
 
 const attrOperators = new Map(Object.entries({
@@ -14,12 +15,23 @@ const groups = new Map([['is', 'Is'], ['where', 'Where'], ['not', 'Negation']]);
 const edges = new Map(['child', 'last-child', 'of-type', 'last-of-type'].map(k => ['nth-' + k, pascal(k)]));
 const universal = variants('root empty scope');
 
+function qualified(ctx,raw,node) {
+  // Decode after identifying a namespace delimiter so an escaped vertical
+  // bar in a local name stays part of the name.
+  const prefix = raw.startsWith('*|') ? '*' : raw.startsWith('|') ? '' : null;
+  const local = prefix===null ? raw : raw.slice(prefix.length+1);
+  if (local.replace(/\\./g,'').includes('|')) ctx.error(node,'Named namespaces need a namespace binding');
+  const name=ident.decode(local);
+  return {prefix,name,lower:name.replace(/[A-Z]/g,s=>s.toLowerCase()),universal:local==='*'};
+}
+
 const hasParent = node => node.type === 'NestingSelector' || node.children?.some(hasParent) ||
   node.selector && hasParent(node.selector);
 
-export function compileSelectors(ctx, list, parent = null, relative = false, argument = false) {
-  ctx.check(list?.type === 'SelectorList' && list.children.length, list, 'Expected a selector list');
-  const result = list.children.map(sel => {
+export function compileSelectors(ctx, list, parent = null, relative = false, argument = false, forgiving = false) {
+  ctx.check(list?.type === 'SelectorList' && (forgiving || list.children.length), list, 'Expected a selector list');
+  const emit = sel => {
+    ctx.check(sel?.type==='Selector',sel,'Expected a valid selector');
     ctx.count.selectors++;
     ctx.budget(sel, sel.children.length);
     const parts = [];
@@ -51,13 +63,15 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
           ctx.check(parent, node, 'Nesting selector requires an enclosing rule');
           parts.push('css::Part::Is(' + parent + ')');
           break;
-        case 'TypeSelector':
+        case 'TypeSelector': {
           ctx.check(!compound, node, 'A type selector must start its compound');
-          if (name.includes('|')) ctx.error(node, 'Namespace selectors require namespace bindings');
-          parts.push(name === '*' ? 'css::Part::ExplicitUniversalType' :
-            'css::Part::LocalName(css::LocalName { name: ' + quote(name) + '.into(), lower_name: ' +
-            quote(name.replace(/[A-Z]/g, s => s.toLowerCase())) + '.into() })');
+          const tag=qualified(ctx,node.name,node);
+          if (tag.prefix!==null) parts.push('css::Part::Explicit'+(tag.prefix==='*' ? 'Any' : 'No')+'Namespace');
+          parts.push(tag.universal ? 'css::Part::ExplicitUniversalType' :
+            'css::Part::LocalName(css::LocalName { name: ' + quote(tag.name) + '.into(), lower_name: ' +
+            quote(tag.lower) + '.into() })');
           break;
+        }
         case 'IdSelector':
         case 'ClassSelector':
           parts.push('css::Part::' + (node.type === 'IdSelector' ? 'ID' : 'Class') + '(' + quote(name) + '.into())');
@@ -86,25 +100,41 @@ export function compileSelectors(ctx, list, parent = null, relative = false, arg
     }
     ctx.check(compound, sel, 'Incomplete selector');
     return 'css::Selector::from_components(' + vector(parts) + ')';
-  });
+  };
+  const result=[];
+  for (const sel of list.children) {
+    const before=ctx.count.selectors;
+    try {
+      result.push(emit(sel));
+    } catch (error) {
+      if (!forgiving || !(error instanceof WebDiagnostic) ||
+          !['css-native-syntax','css-native-unsupported'].includes(error.code)) throw error;
+      ctx.count.selectors=before;
+      ctx.budget(sel);
+    }
+  }
+  // An empty forgiving list has specificity zero and matches nothing.
+  if (!result.length) result.push('css::never_matches()');
   const source = 'css::selectors(' + vector(result) + ')';
   ctx.budget(list, Math.ceil(source.length / 32));
   return source;
 }
 
 function attribute(ctx, node) {
-  const key = ident.decode(node.name.name);
-  if (key.includes('|')) ctx.error(node, 'Unsupported attribute namespace');
-  const lower = key.replace(/[A-Z]/g, s => s.toLowerCase());
+  const {name:key,lower,prefix}=qualified(ctx,node.name.name,node);
+  const other = operation=>'css::attribute('+quote(key)+', '+quote(lower)+', '+(prefix==='*')+', '+operation+')';
+  if (!node.matcher && prefix==='*') return other('css::AttrTest::Exists');
   if (!node.matcher) return 'css::Part::AttributeInNoNamespaceExists { local_name: ' + quote(key) +
     '.into(), local_name_lower: ' + quote(lower) + '.into() }';
   const flag = node.flags?.toLowerCase();
   ctx.check(attrOperators.has(node.matcher) && (!flag || flag === 'i' || flag === 's'), node, 'Invalid attribute operator or flag');
   const sensitivity = flag === 'i' ? 'AsciiCaseInsensitive' : flag === 's' ? 'ExplicitCaseSensitive' :
-    attrDefaultInsensitive.has(lower) ? 'AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument' : 'CaseSensitive';
+    prefix!=='*' && attrDefaultInsensitive.has(lower) ? 'AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument' : 'CaseSensitive';
   const value = node.value.type === 'String' ? node.value.value : ident.decode(node.value.name);
-  return 'css::Part::AttributeInNoNamespace { local_name: ' + quote(lower) + '.into(), operator: css::AttrOp::' +
+  const fields='operator: css::AttrOp::' +
     attrOperators.get(node.matcher) + ', value: ' + quote(value) + '.into(), case_sensitivity: css::Case::' + sensitivity + ' }';
+  if (prefix==='*' || key!==lower) return other('css::AttrTest::WithValue { '+fields);
+  return 'css::Part::AttributeInNoNamespace { local_name: ' + quote(lower) + '.into(), '+fields;
 }
 
 function pseudo(ctx,node,name,parent) {
@@ -118,12 +148,17 @@ function pseudo(ctx,node,name,parent) {
   if (name === 'has' && node.children?.length === 1) {
     if (ctx.inHas) ctx.error(node,'Nested :has() is invalid');
     ctx.inHas = true;
-    const relative = compileSelectors(ctx,node.children[0],parent,true,true);
-    ctx.inHas = false;
-    return 'css::has(' + relative + ')';
+    try {
+      const relative = compileSelectors(ctx,node.children[0],parent,true,true);
+      return 'css::has(' + relative + ')';
+    } finally {
+      ctx.inHas = false;
+    }
   }
-  if (groups.has(name) && node.children?.length === 1) {
-    return 'css::Part::' + groups.get(name) + '(' + compileSelectors(ctx,node.children[0],parent,false,true) + ')';
+  if (groups.has(name) && node.children && node.children.length<=1) {
+    const forgiving=name!=='not' && !ctx.strictSelectors;
+    const list=node.children[0] ?? {type:'SelectorList',children:[],loc:node.loc};
+    return 'css::Part::' + groups.get(name) + '(' + compileSelectors(ctx,list,parent,false,true,forgiving) + ')';
   }
   if (edges.has(name) && node.children?.[0]?.type === 'Nth') {
     const {nth, selector} = node.children[0];
