@@ -1,7 +1,7 @@
 // CSS fonts, inline formatting and marker shorthands. The caller expands
 // resets through Stylo's actual list of longhands before setting these fields.
 import {ident} from 'css-tree';
-import {id, keyword, quote, split, vector, pascal, positive, boxed} from './common.mjs';
+import {id, isFunc, keyword, quote, split, vector, pascal, positive, boxed} from './common.mjs';
 import {math} from './math.mjs';
 import {enumProperties, flagProperties, fontSizes, whitespace} from './properties.mjs';
 
@@ -68,11 +68,33 @@ export function settings(c,nodes,variation) {
   return values.length ? 'css::g::font::FontSettings('+vector(values)+'.into_iter().collect())' : 'css::g::font::FontSettings::normal()';
 }
 
+// css-tree accepts string markers but does not recognize symbols(). Check
+// shorthand slot placement using the same grammar, then validate the actual
+// function in listType. The original tokens still feed the declaration.
+export function markerGrammar(property,tokens) {
+  if (property !== 'list-style' && property !== 'list-style-type') return tokens;
+  return tokens.map(n=>isFunc(n,'symbols') ? {type:'String',value:'*'} : n);
+}
+
+const markerNames = new Map('disc circle square disclosure-open disclosure-closed decimal cjk-decimal lower-alpha upper-alpha'
+  .split(' ').map(s=>[s,s]));
+markerNames.set('lower-latin','lower-alpha');
+markerNames.set('upper-latin','upper-alpha');
+
 export function listType(c,node) {
   if (id(node) === 'none') return 'css::v::ListStyleType::none()';
   if (node.type === 'String') return 'css::v::ListStyleType(css::CounterStyle::String('+quote(node.value)+'.into()))';
+  if (isFunc(node,'symbols')) {
+    const [type,...symbols] = node.children;
+    c.check(id(type)==='cyclic',node,'Native symbols() requires the cyclic system');
+    c.check(symbols.length && symbols.every(n=>n.type==='String'),node,'Expected one or more string markers');
+    // Blitz uses the symbol literally. CSS Counter Styles 3 specifies a
+    // single-space suffix for an anonymous style, unlike a string marker.
+    return 'css::cyclic_markers(&['+symbols.map(n=>quote(n.value+' ')).join(', ')+'])';
+  }
   c.check(node.type === 'Identifier',node,'Unsupported counter style');
-  return 'css::v::ListStyleType(css::CounterStyle::Name(css::CustomIdent('+quote(ident.decode(node.name))+'.into())))';
+  const name=markerNames.get(id(node)) ?? ident.decode(node.name);
+  return 'css::v::ListStyleType(css::CounterStyle::Name(css::CustomIdent('+quote(name)+'.into())))';
 }
 
 export function lineClamp(c,nodes,legacy) {
@@ -96,7 +118,7 @@ export function listStyle(c,nodes,put) {
   for (const node of nodes) {
     if (id(node)==='none') none++;
     else if (enumProperties.get('list-style-position').names.has(id(node))) put('list-style-position',node);
-    else if (node.type === 'Url' || node.type === 'Function') image = node;
+    else if (node.type === 'Url' || (node.type === 'Function' && !isFunc(node,'symbols'))) image = node;
     else type = node;
   }
   // A single "none" can consume either slot, or both if both are omitted.

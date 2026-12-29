@@ -783,6 +783,15 @@ pub fn filter_factor(amount: f32) -> v::effects::FilterFactor {
     v::effects::FilterFactor::from_computed_value(&amount)
 }
 
+pub fn cyclic_markers(items: &[&str]) -> v::ListStyleType {
+    use style::counter_style::{Symbol, Symbols, SymbolsType};
+    let symbols = items.iter().map(|s| Symbol::String((*s).to_owned().into()));
+    v::ListStyleType(CounterStyle::Symbols {
+        ty: SymbolsType::Cyclic,
+        symbols: Symbols(style::ArcSlice::from_iter(symbols)),
+    })
+}
+
 pub fn strings(items: &[&str]) -> v::Content {
     v::Content::Items(g::counters::GenericContentItems {
         items: items

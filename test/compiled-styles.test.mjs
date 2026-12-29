@@ -460,6 +460,27 @@ test('typographic controls and column resets use exact longhand constructors',()
   }
 });
 
+sources.markers = [
+  '#cycle {list-style:outside symbols(cyclic "♠" "◆" "☆") none}',
+  '#latin {list-style-type:UPPER-LATIN}',
+  '#plain {list-style:inside "!"}',
+].join('\n');
+
+test('anonymous cyclic symbols use the type slot and include the standard marker suffix',()=>{
+  const code=compileStyles(sources.markers).rust;
+  assert.match(code,/css::cyclic_markers\(&\["♠ ", "◆ ", "☆ "\]\)/);
+  assert.match(code,/css::CustomIdent\("upper-alpha"/);
+  assert.match(code,/css::v::ListStylePosition::Outside/);
+  assert.match(compileInline('list-style-type:symbols(CYCLIC "a" "b")').rust,/cyclic_markers/);
+  assert.match(compileInline('list-style-type:lower-latin').rust,/lower-alpha/);
+  assert.equal(compileStyles('@supports (list-style-type:symbols(numeric "0" "1")) {li{color:red}}').rules,0);
+  for (const css of ['list-style:symbols(cyclic)','list-style-type:symbols(cyclic one two)',
+    'list-style:symbols(cyclic "x", "y")','list-style:symbols("x")',
+    'list-style:symbols(cyclic "a") disc','list-style-type:symbols(cyclic "a") none']) {
+    assert.throws(()=>compileInline(css),WebDiagnostic,css);
+  }
+});
+
 sources.surfaces = [
   'html,body {margin:0; padding:0; background:white}',
   '#title {font:26px/32px monospace; margin:0; width:120px;height:32px;overflow:hidden;',
@@ -848,6 +869,25 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        use blitz_dom::node::Marker;
+        let (mut d,owner,body)=base();
+        let mut expected=Vec::new();
+        for (id,labels) in [("cycle",["♠ ","◆ ","☆ ","♠ "]),("latin",["A. ","B. ","C. ","D. "]),
+                           ("plain",["!","!","!","!"])] {
+            let parent=add(&mut d,body,"ol",&[("id",id)]);
+            for label in labels {
+                let item=add(&mut d,parent,"li",&[]);
+                expected.push((item,Marker::String(label.to_owned())));
+            }
+        }
+        css::attach(&mut d,owner,&markers())?;
+        d.resolve_at_time_origin();
+        for (item,marker) in expected {
+            let data=d.get_node(item).unwrap().element_data().unwrap().list_item_data.as_ref().unwrap();
+            assert_eq!(data.marker,marker);
+        }
+    }
     {
         let (mut d,owner,body)=base();
         let list=add(&mut d,body,"section",&[("data-tag","OK"),("lang","en-US"),("data-list","two one")]);

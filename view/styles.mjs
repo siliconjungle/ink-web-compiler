@@ -11,6 +11,7 @@ import {compileSelectors} from './styles/selectors.mjs';
 import {media, mediaRule} from './styles/media.mjs';
 import {activeRules} from './styles/supports.mjs';
 import {radialShapeGrammar} from './styles/shapes.mjs';
+import {markerGrammar} from './styles/typography.mjs';
 
 class Compiler extends Variables {
   declarations(nodes, context, keyframes = false) {
@@ -26,7 +27,7 @@ class Compiler extends Variables {
         // Stylo exposes separate mask axes. The grammar package defines
         // their identical syntax only for background-position-x/-y.
         const syntax = /^mask-position-[xy]$/.test(property) ? property.replace('mask','background') : property;
-        const result = lexer.matchProperty(syntax,{type:'Value',children:tokens});
+        const result = lexer.matchProperty(syntax,{type:'Value',children:markerGrammar(syntax,tokens)});
         // css-tree's SVG alignment-baseline grammar predates the two CSS
         // Inline keywords implemented by Stylo. Validate them explicitly.
         const inlineBaseline = property === 'alignment-baseline' && tokens.length === 1 &&
