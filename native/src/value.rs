@@ -63,6 +63,7 @@ pub(crate) enum Data {
     },
     Element {
         tag: V,
+        key: V,
         props: V,
     },
     Binding(V),
@@ -123,7 +124,7 @@ impl Cx {
                     roots.extend_from_slice(env);
                     roots.extend(fields.values().copied());
                 }
-                Data::Element { tag, props } => roots.extend([*tag, *props]),
+                Data::Element { tag, props, key } => roots.extend([*tag, *props, *key]),
                 Data::Binding(v) | Data::Error { message: v, .. } => roots.push(*v),
             }
         }
@@ -171,7 +172,30 @@ impl Cx {
         self.alloc(Data::Binding(value))
     }
     pub fn component(&self, tag: V, props: V) -> V {
-        self.alloc(Data::Element { tag, props })
+        // Keep identity separate from user-visible props, including for spreads.
+        // Copy only when a caller actually provided a key.
+        let keyed = if let V::Id(i) = props
+            && let Some(Data::Object(fields)) = &self.heap.borrow().items[i]
+            && fields.contains_key("key")
+        {
+            let mut fields = fields.clone();
+            let key = fields.shift_remove("key").unwrap_or_default();
+            Some((key, fields))
+        } else {
+            None
+        };
+        let (key, props) = match keyed {
+            Some((raw, fields)) => {
+                let key = if raw.missing() {
+                    V::Null
+                } else {
+                    self.string(self.text(raw))
+                };
+                (key, self.alloc(Data::Object(fields)))
+            }
+            None => (V::Null, props),
+        };
+        self.alloc(Data::Element { tag, props, key })
     }
     pub fn function(&self, name: &'static str, code: Code, env: &[V]) -> V {
         self.alloc(Data::Function {
@@ -340,8 +364,16 @@ impl Cx {
             Some(Data::Object(o)) => o.into_iter().collect(),
             Some(Data::Namespace(o)) => o.into_iter().map(|(k, id)| (k, self.read(id))).collect(),
             Some(Data::Function { fields, .. }) => fields.into_iter().collect(),
-            Some(Data::Element { tag, props }) => {
-                vec![("type".to_string(), tag), ("props".to_string(), props)]
+            Some(Data::Element {
+                tag,
+                props,
+                key: identity,
+            }) => {
+                vec![
+                    ("type".to_string(), tag),
+                    ("key".to_string(), identity),
+                    ("props".to_string(), props),
+                ]
             }
             Some(Data::Array(a)) => a
                 .into_iter()
@@ -416,9 +448,18 @@ impl Cx {
                 Some(Data::Namespace(o)) => {
                     return Ok(o.get(key).map(|id| self.read(*id)).unwrap_or_default());
                 }
-                Some(Data::Element { tag, props }) => {
+                Some(Data::Element {
+                    tag,
+                    props,
+                    key: identity,
+                }) => {
                     return Ok(match key {
                         "type" => *tag,
+                        "key" => *identity,
+                        "ref" => {
+                            let r = self.get(*props, "ref")?;
+                            if r.missing() { V::Null } else { r }
+                        }
                         "props" => *props,
                         _ => V::Undefined,
                     });

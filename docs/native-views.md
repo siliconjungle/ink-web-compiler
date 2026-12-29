@@ -130,6 +130,13 @@ apply at build time.
   hooks. The native tests cover class constructors, fields, bound handlers,
   lifecycle updates, effects and timer cleanup, live module bindings,
   exceptions and cancellation.
+- [Children](https://react.dev/reference/react/Children) operations traverse
+  nested lists while treating fragments and components as single leaves.
+  Mapping and cloning track element identity separately from props. Both
+  context consumers and the context hook use the nearest provider.
+  [Imperative handles](https://react.dev/reference/react/useImperativeHandle)
+  can expose compiled methods through an object or a callback ref. The
+  compiler links these helpers directly into Rust.
 - Rust implements ordered `Map` and `Set` storage and live iterators.
   For example, a compiled `for…of` or `forEach` sees insertions made before
   its cursor is exhausted. The host uses [SameValueZero for keys](https://tc39.es/ecma262/multipage/keyed-collections.html).

@@ -4,6 +4,7 @@
 mod alarm;
 mod app;
 mod builtins;
+mod children;
 mod classes;
 mod collections;
 mod events;

@@ -323,6 +323,17 @@ impl Cx {
                 |cx, _, _, args| cx.state("useReducer", arg(args, 1), arg(args, 0), arg(args, 2)),
                 &[],
             ),
+            "Children" => self.children_api(),
+            "createRef" => self.function(
+                name,
+                |cx, _, _, _| Ok(cx.object(&[("current", V::Null)])),
+                &[],
+            ),
+            "useImperativeHandle" => self.function(
+                name,
+                |cx, _, _, args| cx.imperative_handle(arg(args, 0), arg(args, 1), arg(args, 2)),
+                &[],
+            ),
             "useRef" => self.function(
                 name,
                 |cx, _, _, args| cx.once("useRef", || Ok(cx.object(&[("current", arg(args, 0))]))),
@@ -368,6 +379,16 @@ impl Cx {
                 |cx, _, _, args| {
                     let ctx = cx.object(&[("defaultValue", arg(args, 0))]);
                     cx.set(ctx, "Provider", ctx)?;
+                    let consumer = cx.function(
+                        "Context.Consumer",
+                        |cx, env, _, args| {
+                            let render = cx.get(arg(args, 0), "children")?;
+                            let value = cx.call(cx.react("useContext"), V::Undefined, &[env[0]])?;
+                            cx.call(render, V::Undefined, &[value])
+                        },
+                        &[ctx],
+                    );
+                    cx.set(ctx, "Consumer", consumer)?;
                     Ok(ctx)
                 },
                 &[],
@@ -410,15 +431,32 @@ impl Cx {
                 |cx, env, _, args| {
                     let props = cx.object(&[]);
                     let tag = if env[0] == V::Lit("cloneElement") {
-                        let Some(Data::Element { tag, props: old }) = cx.data(arg(args, 0)) else {
+                        let Some(Data::Element {
+                            tag,
+                            props: old,
+                            key,
+                        }) = cx.data(arg(args, 0))
+                        else {
                             return Err("Expected an element to clone".into());
                         };
                         cx.spread(props, old, &[])?;
+                        let config = arg(args, 1);
+                        if !config.nullish() {
+                            let skip: &[&str] = if cx.get(config, "ref")?.missing() {
+                                &["ref"]
+                            } else {
+                                &[]
+                            };
+                            cx.spread(props, config, skip)?;
+                        }
+                        if !key.nullish() && cx.get(props, "key")?.missing() {
+                            cx.set(props, "key", key)?;
+                        }
                         tag
                     } else {
+                        cx.spread(props, arg(args, 1), &[])?;
                         arg(args, 0)
                     };
-                    cx.spread(props, arg(args, 1), &[])?;
                     if args.len() > 2 {
                         cx.set(
                             props,
@@ -448,6 +486,9 @@ impl Cx {
             "useState",
             "useReducer",
             "useRef",
+            "createRef",
+            "useImperativeHandle",
+            "Children",
             "useMemo",
             "useCallback",
             "useEffect",

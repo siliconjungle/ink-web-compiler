@@ -274,14 +274,11 @@ impl Cx {
             return Ok(());
         }
         let data = self.data(input);
-        let key = if let Some(Data::Element { props, .. }) = data {
-            let k = self.get(props, "key")?;
-            if !k.nullish() {
-                let s = self.text(k);
-                format!("k{}:{s}", s.len())
-            } else {
-                index.to_string()
-            }
+        let key = if let Some(Data::Element { key: k, .. }) = data
+            && !k.nullish()
+        {
+            let s = self.text(k);
+            format!("k{}:{s}", s.len())
         } else {
             index.to_string()
         };
@@ -297,7 +294,7 @@ impl Cx {
                     self.expand(child, &path, i, svg, out, depth + 1)?
                 }
             }
-            Some(Data::Element { tag, props }) => {
+            Some(Data::Element { tag, props, .. }) => {
                 if tag == V::Null {
                     return self.expand(
                         self.get(props, "children")?,

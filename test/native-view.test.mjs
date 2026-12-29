@@ -555,3 +555,95 @@ test('collection callbacks retain thrown values and invalidate exhausted iterato
   const {run}=isolate(t,compileView('edge.jsx',{source}));
   assert.equal(text(run([],['output']),'output'),'a/aa,cc,dd/12345123');
 });
+
+test('Children traversal treats fragments as opaque and composes element keys',native,t=>{
+  const source=`import * as React from 'react';
+    import {Children,createElement,cloneElement} from 'react';
+    const raw={key:4, label:"number"};
+    function Heading(props) {
+      return <span id="props">{String(props.key)}:{props.label}</span>;
+    }
+    const title=<Heading {...raw}/>;
+    const other=cloneElement(title,{key:undefined,label:"clone"});
+    const changed=cloneElement(other,{key:null,label:"changed"});
+    const pack=[null,[false, undefined, "S", <i key="a=:b">a</i>],0,<><b>1</b><b>2</b></>,title];
+    const trace=[];
+    const visitor={mark:"x"};
+    React.Children.forEach(pack, function(child, i) {
+      if (child===null) trace.push(this.mark+i);
+    }, visitor);
+    const flat=Children.toArray(pack);
+    const result=Children.map([title],child=>[child,<em key="m">text</em>]);
+    function reject(child) {
+      try { Children.only(child); return false; } catch(e) { return true; }
+    }
+    export default function Test(){
+      return <main>
+        <p id="counts">{[Children.count(pack),Children.count(null),Children.count(true),Children.count(new Set(["S",0])),
+          flat.length,trace.join(""),Children.map(null,()=>1)===null,Children.only(title)===title,reject([title]),reject("abc")].join("/")}</p>
+        <p id="keys">{[flat[1].key,flat[3].key,flat[4].key,result[0].key,result[1].key].join("|")}</p>
+        <p id="raw">{[typeof title.key,title.key,raw.key,other.key,typeof changed.key,changed.key,createElement("b",{}).key===null].join("/")}</p>
+        {other}
+      </main>
+    }`;
+  const {run}=isolate(t,compileView('children.jsx',{source}));
+  const frame=run([],['#counts','#keys','#raw','#props']);
+  assert.equal(text(frame,'#counts'),'8/0/1/2/5/x0x1x2/true/true/true/true');
+  assert.equal(text(frame,'#keys'),'.1:$a=0=2b|.3|.$4|.$4/.$4|.$4/.$m');
+  assert.equal(text(frame,'#raw'),'string/4/4/4/string/null/true');
+  assert.equal(text(frame,'#props'),'undefined:clone');
+});
+
+test('Children.map keeps independent keyed state across wrappers, clones and moves',native,t=>{
+  const source=`import {Children,cloneElement,useState} from 'react';
+    function Row({id,extra}) {
+      const [n,change]=useState(0);
+      return <button id={id} onClick={()=>change(x=>x+1)}>{id}{n}{extra}</button>
+    }
+    function Stack({children}) {
+      return Children.map(children,(child,i)=><section key="wrapper">{cloneElement(child,{extra:i})}</section>);
+    }
+    export default function App(){
+      const [flipped,flip]=useState(false);
+      const pair=[<Row key="A" id="first"/>,<Row key="B" id="second"/>];
+      return <main>
+        <button id="flip" onClick={()=>flip(true)}>Flip</button>
+        <Stack>{flipped?pair.reverse():pair}</Stack>
+      </main>
+    }`;
+  const {run}=isolate(t,compileView('stack.jsx',{source}));
+  const frame=run([click('#second'),click('#flip'),click('#second')],['section button']);
+  assert.equal(text(frame,'section button'),'second20|first01');
+});
+
+test('imperative handles update for dependencies, release refs and observe the nearest Consumer',native,t=>{
+  const source=`import {createContext, createRef, useState, useImperativeHandle, forwardRef} from 'react';
+    const Label=createContext("root");
+    type Handle={read():string; add():void};
+    const ref=createRef<Handle>();
+    const log:string[]=[];
+    const register=(value:{read():string}|null)=>{if(value) log.push(value.read()); return ()=>{log.push("cleanup")}};
+    const Counter=forwardRef<Handle,{caption:string}>(function Counter({caption},r) {
+      const [n,set]=useState(0);
+      useImperativeHandle(r,()=>({add(){set(x=>x+1)},read:()=>caption+n}),[caption,n]);
+      useImperativeHandle(register,()=>({read:()=>caption+n}),[caption,n]);
+      return <em>{n}</em>;
+    });
+    export default function App() {
+      const [live,show]=useState(true);
+      const [caption,setCaption]=useState("in");
+      const [message,report]=useState("-");
+      return <>
+        <Label.Provider value={caption}><Label.Consumer>{label=>live && <Counter ref={ref} caption={label}/>}</Label.Consumer></Label.Provider>
+        <button id="add" onClick={()=>ref.current?.add()}>Add</button>
+        <button id="label" onClick={()=>setCaption("out")}>Label</button>
+        <button id="hide" onClick={()=>show(false)}>Hide</button>
+        <button id="print" onClick={()=>report((ref.current?.read()??"none")+" "+log.join("/"))}>Print</button>
+        <Label.Consumer>{label=><p id="info">{label} {message}</p>}</Label.Consumer>
+      </>;
+    }`;
+  const {run}=isolate(t,compileView('handles.tsx',{source}));
+  const seq=[click('#add'),click('#label')];
+  assert.equal(text(run([...seq,click('#print')],['#info']),'#info'),'root out1 in0/cleanup/in1/cleanup/out1');
+  assert.equal(text(run([...seq,click('#hide'),click('#print')],['#info']),'#info'),'root none in0/cleanup/in1/cleanup/out1/cleanup');
+});
