@@ -249,3 +249,117 @@ for (const spec of cases) {
     }
   });
 }
+
+// The two rotations cancel for the inner box. Transforming the enclosing
+// rectangle after each ancestor would make that box artificially larger.
+test('native client geometry · transformed fragments, nested scrolling and pointer hits',
+  {skip: !enabled && 'Set INK_WEB_RUST_TEST=1 to compile and run these fixtures'}, async () => {
+    const source = `<!doctype html>
+      <style>
+        body { margin:0; background:#fff; height:420px }
+        div { position:absolute; width:40px; height:20px; background:#1866aa }
+        #plain { left:10px; top:10px }
+        #shift { left:10px; top:40px; translate:120px 20px }
+        #pivot { left:80px; top:10px; transform-origin:0 0; transform:rotate(90deg) }
+        #outer { left:220px; top:50px; width:70px; height:50px; transform-origin:0 0; transform:rotate(45deg) }
+        #inner { left:10px; top:10px; transform-origin:0 0; transform:rotate(-45deg) }
+        #inner:hover { background:#d03827 }
+        #mirror { left:20px; top:115px; width:48px; transform-origin:0 0; transform:translateX(72px) scale(-1.5,1.25) }
+        #content { left:126px; top:120px; width:40.5px; height:20.25px; border:4px solid #222; padding:6.25px; transform-box:content-box;
+                   transform:translateX(50%) scaleX(1.5); transform-origin:0 0 }
+        #fraction { left:246.5px; top:130px; width:45.5px; height:20.25px; transform:translate(50%,25%) }
+        #scale { left:255.5px; top:155.25px; width:47.5px; height:17.5px; transform:scale(1.6,1.5) }
+        #writing { left:272px; top:120px; width:90px; height:60px; writing-mode:vertical-rl }
+        #physical { left:8px; top:6px; width:40.5px; height:20.25px; padding:2.25px 7px 4px 6.25px;
+                    border:1px solid black; transform-origin:0 0; transform-box:content-box; transform:translateX(50%) scale(.75) }
+        #collapsed { left:28px; top:50px; transform-origin:0 0; transform:scale(0,1) }
+        #hidden { display:none; transform:translateX(45px) }
+        #contents { display:contents; transform:translateY(62px) }
+        #scroller { left:292px; top:12px; width:90px; height:80px; overflow:auto; background:#ddd }
+        #track { left:0; top:0; height:200px; width:72px; background:#eee }
+        #target { left:10px; top:66px; transform:translate(5px,10px) }
+        #target:hover { background:#18aa66 }
+        #fixed { position:fixed; left:30px; top:180px; transform:translateX(24px) }
+      </style>
+      <div id="plain"></div><div id="shift"></div><div id="pivot"></div>
+      <div id="outer"><div id="inner"></div></div>
+      <div id="mirror"></div><div id="content"></div>
+      <div id="fraction"></div><div id="scale"></div>
+      <div id="writing"><div id="physical"></div></div>
+      <div id="collapsed"></div><div id="hidden"></div><div id="contents"></div>
+      <div id="scroller"><div id="track"><div id="target"></div></div></div>
+      <div id="fixed"></div>`;
+    const boxes = {
+      plain: [10, 10, 40, 20],
+      shift: [130, 60, 40, 20],
+      pivot: [60, 10, 20, 40],
+      outer: [220 - 25 * Math.SQRT2, 50, 60 * Math.SQRT2, 60 * Math.SQRT2],
+      inner: [220, 50 + 10 * Math.SQRT2, 40, 20],
+      mirror: [20, 115, 72, 25],
+      content: [141.125, 120, 91.5, 40.75],
+      fraction: [269.25, 135.0625, 45.5, 20.25],
+      scale: [241.25, 150.875, 76, 26.25],
+      physical: [302.0625, 126.8125, 41.8125, 21.375],
+      collapsed: [28, 50, 0, 20],
+      hidden: [0, 0, 0, 0],
+      contents: [0, 0, 0, 0],
+      scroller: [292, 12, 90, 80],
+      track: [292, 12, 72, 200],
+      target: [307, 88, 40, 20],
+      fixed: [54, 180, 40, 20],
+    };
+    const view = compileView('geometry.html', {source});
+    const viewport = {width: 400, height: 230};
+    const inspect = Object.keys(boxes).map(id => '#' + id);
+    const steps = [
+      {x: 246, y: 74, wheel: 0, inner: 0, top: 0, hit: 'inner', color: 'd03827'},
+      {x: 320, y: 56, wheel: 40, inner: 40, top: 0, hit: 'target', color: '18aa66'},
+      {x: 74, y: 187, wheel: 36, inner: 40, top: 36, hit: 'fixed', color: '1866aa'},
+    ];
+    // Chromium stores its client rectangles as floats. Allow 0.001 CSS px
+    // of trigonometric and float rounding, including after composing matrices.
+    function check(actual, expected, name) {
+      for (const [i, key] of ['x', 'y', 'width', 'height'].entries()) {
+        assert.ok(Math.abs(actual[key] - expected[i]) < .001,
+          name + '.' + key + ' expected ' + expected[i] + ', got ' + actual[key]);
+      }
+    }
+    for (const scale of [1, 2]) {
+      const page = await browser?.newPage({viewport, deviceScaleFactor: scale});
+      try {
+        await page?.setContent(source);
+        const actions = [];
+        for (const step of steps) {
+          const {x, y, wheel, hit, color, inner, top} = step;
+          if (wheel) actions.push({type: 'wheel', x, y, dx: 0, dy: wheel});
+          actions.push({type: 'move', x, y});
+          const {report, png} = renderView(view, {...viewport, scale, actions, inspect});
+          const point = [[x, y, color]];
+          assert.deepEqual(samples(png, viewport.width, viewport.height, scale, point), point, hit);
+          for (const [id, [left, y0, width, height]] of Object.entries(boxes)) {
+            const stationary = id === 'fixed' || id === 'hidden' || id === 'contents';
+            const dy = (stationary ? 0 : top) + (id === 'target' || id === 'track' ? inner : 0);
+            check(report.elements['#' + id][0], [left, y0 - dy, width, height], id);
+          }
+          if (!page) continue;
+          await page.evaluate(({inner, top}) => {
+            document.getElementById('scroller').scrollTop = inner;
+            window.scrollTo(0, top);
+          }, step);
+          await page.mouse.move(x, y);
+          const expected = await page.evaluate(({x, y, inspect}) => ({
+            hit: document.elementFromPoint(x, y)?.id,
+            rects: inspect.map(selector => {
+              const r = document.querySelector(selector).getBoundingClientRect();
+              return [r.x, r.y, r.width, r.height];
+            }),
+          }), {x, y, inspect});
+          assert.equal(expected.hit, hit);
+          assert.deepEqual(samples(await page.screenshot(), viewport.width, viewport.height, scale, point), point, hit);
+          inspect.forEach((selector, i) => check(report.elements[selector][0], expected.rects[i], selector));
+        }
+      } finally {
+        await page?.close();
+      }
+    }
+  });

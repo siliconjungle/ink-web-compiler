@@ -9,6 +9,7 @@ mod classes;
 mod collections;
 mod events;
 mod futures;
+mod geometry;
 mod hooks;
 mod images;
 mod methods;
@@ -302,7 +303,7 @@ impl View {
             .into_iter()
             .filter_map(|id| {
                 let node = doc.get_node(id)?;
-                let r = doc.get_client_bounding_rect(id)?;
+                let r = geometry::bounds(&doc, id)?.client;
                 Some(Element {
                     text: node.text_content(),
                     x: r.x,

@@ -284,6 +284,34 @@ test('standalone exports carry verified container and paint support with relativ
   }
 });
 
+function geometryProgram() {
+  return compileView('geometry.tsx',{source:[
+    'import {useRef,useState} from "react";',
+    'export default function Geometry() {',
+    ' const [wide,setWide]=useState(false);',
+    ' const [text,report]=useState("untouched");',
+    ' const box=useRef<HTMLDivElement>(null);',
+    ' function read() {',
+    '   const node=box.current;',
+    '   if (!node) return;',
+    '   const r=node.getBoundingClientRect();',
+    '   report([r.x,r.y,r.left,r.top,r.right,r.bottom,r.width,r.height,node.offsetWidth,node.offsetHeight].join("/"));',
+    '   setWide(!wide);',
+    ' }',
+    ' return <main>',
+    '   <style>{"body{margin:0} #plain{position:absolute;left:4px;top:70px;width:70px;height:26px}"}</style>',
+    '   <div id="moving" ref={box} onClick={read} style={{position:"absolute",left:20,top:10,width:60.5,height:20.5,',
+    '     transformOrigin:"0 0", transform:wide ? "translate(80px,25px) scale(2,1.5)" : "translate(100px,30px) scale(1.5,2)"}}/>',
+    '   <button id="plain" onClick={()=>report("plain")}>Read</button>',
+    '   <div style={{position:"absolute",left:241,top:20,width:55,height:38,transform:"rotate(30deg)",fontSize:14,lineHeight:"18px"}}>',
+    '     <span id="words"><span id="upper">MMM</span><br/><span id="lower">i</span></span>',
+    '   </div>',
+    '   <output>{text}</output>',
+    ' </main>',
+    '}',
+  ].join('\n')});
+}
+
 function gradientProgram() {
   const source = [
     'import {useState} from "react";',
@@ -1211,12 +1239,14 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
     code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx; mod relative; mod panels; mod gradients;');
+    code.push('mod geometry_refs;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
     writeFileSync(join(tmp,'src/main.rs'),probe + '\n' + code.join('\n'));
     writeFileSync(join(tmp,'src/dynamic_view.rs'),liveProgram().rust);
     writeFileSync(join(tmp,'src/gradients.rs'),gradientProgram().rust);
+    writeFileSync(join(tmp,'src/geometry_refs.rs'),geometryProgram().rust);
     writeFileSync(join(tmp,'src/imported_view.rs'),importedProgram(tmp).rust);
     writeFileSync(join(tmp,'src/image_view.rs'),imageProgram(tmp).rust);
     writeFileSync(join(tmp,'src/cards.rs'),containerHtml().rust);
@@ -1265,6 +1295,39 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    for scale in [1.,2.] {
+        use ink_web_render::{Action, Screen, View};
+        let mut view=View::new(geometry_refs::program(),Screen {width:300,height:110,scale,dark:false})?;
+        let bounds=|view:&View| {
+            let b=&view.inspect("#moving").unwrap()[0];
+            (b.x,b.y,b.width,b.height)
+        };
+        assert_eq!(bounds(&view),(120.,40.,90.75,41.));
+        // Transformed line fragments must be enclosed individually. The
+        // two text lines have different lengths in any ordinary UI font.
+        let whole=&view.inspect("#words")?[0];
+        let a=&view.inspect("#upper")?[0];
+        let b=&view.inspect("#lower")?[0];
+        assert!(a.width>b.width);
+        let actual=[whole.x,whole.y,whole.x+whole.width,whole.y+whole.height];
+        let union=[a.x.min(b.x),a.y.min(b.y),(a.x+a.width).max(b.x+b.width),(a.y+a.height).max(b.y+b.height)];
+        for (edge,expected) in actual.into_iter().zip(union) {
+            assert!((edge-expected).abs()<0.001,"inline union {actual:?} vs {union:?}");
+        }
+        // The layout position no longer hits the transformed target.
+        view.dispatch(&Action::ClickAt {x:25.,y:20.})?;
+        assert_eq!(view.inspect("output")?[0].text,"untouched");
+        view.dispatch(&Action::ClickAt {x:180.,y:50.})?;
+        // The client rectangle is fractional, while offsetWidth and
+        // offsetHeight stay at the rounded, untransformed 61 by 21.
+        assert_eq!(view.inspect("output")?[0].text,"120/40/120/40/210.75/81/90.75/41/61/21");
+        assert_eq!(bounds(&view),(100.,35.,121.,30.75));
+        view.dispatch(&Action::ClickAt {x:180.,y:50.})?;
+        assert_eq!(view.inspect("output")?[0].text,"100/35/100/35/221/65.75/121/30.75/61/21");
+        assert_eq!(bounds(&view),(120.,40.,90.75,41.));
+        view.dispatch(&Action::ClickAt {x:24.,y:84.})?;
+        assert_eq!(view.inspect("output")?[0].text,"plain");
+    }
     {
         use ink_web_render::{Action, Screen, View};
         let screen=Screen {width:120,height:100,scale:1.,dark:false};

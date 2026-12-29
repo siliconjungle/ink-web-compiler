@@ -1,8 +1,11 @@
 //! Mounted refs retain object identity across updates. Layout, text and
 //! form-control values come from the native document. A method holds no
 //! borrowed node across an application callback.
-use crate::{Cx, Result, V};
-use blitz_dom::{BaseDocument, NodeId};
+use crate::{
+    Cx, Result, V,
+    geometry::{self, Bounds},
+};
+use blitz_dom::{BaseDocument, BoundingRect, NodeId};
 use std::cell::RefCell;
 
 pub(crate) struct ElementRef {
@@ -65,15 +68,18 @@ impl ElementRef {
         if let Some(node) = dom.get_node(id) {
             cx.set(self.object, "textContent", cx.string(node.text_content()))?;
         }
-        let (x, y, width, height) = dom
-            .get_client_bounding_rect(id)
-            .map(|r| (r.x, r.y, r.width, r.height))
-            .unwrap_or_default();
-        self.set_box(cx, x, y, width, height)?;
+        self.set_box(cx, geometry::bounds(dom, id))?;
         Ok(self.object)
     }
 
-    fn set_box(&self, cx: &Cx, x: f64, y: f64, width: f64, height: f64) -> Result<()> {
+    fn set_box(&self, cx: &Cx, bounds: Option<Bounds>) -> Result<()> {
+        let Bounds { client, layout } = bounds.unwrap_or(Bounds::EMPTY);
+        let BoundingRect {
+            x,
+            y,
+            width,
+            height,
+        } = client;
         let rect = cx.object(&[
             ("x", V::Num(x)),
             ("y", V::Num(y)),
@@ -85,12 +91,12 @@ impl ElementRef {
             ("bottom", V::Num(y + height)),
         ]);
         cx.write(self.bounds, rect);
-        cx.set(self.object, "offsetWidth", V::Num(width.round()))?;
-        cx.set(self.object, "offsetHeight", V::Num(height.round()))?;
+        cx.set(self.object, "offsetWidth", V::Num(layout.width.round()))?;
+        cx.set(self.object, "offsetHeight", V::Num(layout.height.round()))?;
         Ok(())
     }
     pub(crate) fn disconnect(self, cx: &Cx) -> Result<()> {
         cx.set(self.object, "isConnected", V::Bool(false))?;
-        self.set_box(cx, 0., 0., 0., 0.)
+        self.set_box(cx, None)
     }
 }

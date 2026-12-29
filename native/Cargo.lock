@@ -1339,6 +1339,7 @@ dependencies = [
  "clap",
  "cssparser",
  "dpi",
+ "euclid",
  "indexmap",
  "keyboard-types",
  "markup5ever",

@@ -27,7 +27,8 @@ only in the reference comparison.
 
 ## Coverage
 
-[Fourteen cases](../test/view-layout.test.mjs) use eight original HTML fixtures.
+[Fifteen cases](../test/view-layout.test.mjs) use eight original HTML files
+and one inline transform and scroll fixture.
 Expected coordinates come from the dimensions below. The linked Web Platform
 Tests (WPT) cover related behaviours and provide examples for further testing.
 This suite runs its own fixtures independently of the upstream WPT harness.
@@ -82,6 +83,26 @@ This suite runs its own fixtures independently of the upstream WPT harness.
   400 × 200 CSS viewport produces an 800 × 400 PNG. See [WPT resizing][wpt-resize]
   and [colour scheme queries][wpt-preference].
 
+## Transformed geometry and input
+
+The inline fixture checks [client rectangles](https://www.w3.org/TR/cssom-view-1/#dom-element-getboundingclientrect)
+and [transform composition](https://www.w3.org/TR/css-transforms-1/#transform-rendering).
+It measures 17 elements before scrolling, after scrolling a nested box, and
+after scrolling the page, at both 1× and 2×. It checks translated, rotated,
+mirrored, collapsed, hidden and fixed elements. Percentage translations and
+transform origins use fractional CSS dimensions, including a content box in
+vertical writing mode. Opposing rotations verify that the matrices compose
+before the final rectangle is measured.
+
+The 102 measurements allow less than 0.001 CSS px error in each coordinate
+and dimension for floating-point matrix operations. Hover samples are
+exact. Browser mode checks the reference hit with `elementFromPoint()`.
+The [native CSS probe](../test/compiled-styles.test.mjs) clicks a transformed
+TSX element and a plain button. Its 60.5 × 20.5 layout box has
+[`offsetWidth` and `offsetHeight`](https://www.w3.org/TR/cssom-view-1/#dom-htmlelement-offsetwidth)
+of 61 × 21. The corresponding ref's client rectangle changes from
+90.75 × 41 to 121 × 30.75 on a state update.
+
 ## Colour tolerances
 
 The gradient checks compare native samples with fixed reference values
@@ -101,11 +122,15 @@ reports the swatch, position, both colours and worst channel error.
 
 ## Limits
 
-The suite checks 82 rectangles exactly and 87 opaque colour samples.
+The eight file fixtures check 82 rectangles exactly and 87 opaque colour samples.
 All 39 non-gradient samples, four flat swatches per density and every
 sample's alpha are exact. The other samples use the limits above.
-The suite also checks both text values and ink in five line boxes. It does
-not measure fractional layout, individual glyph positions or whole-frame similarity.
+The suite also checks text values and ink in five line boxes. A rotated
+multi-line span is checked against the union of its own transformed lines.
+Blitz measures inline text using line-box extents. Chromium's font metrics
+can give different bounds. For example, an Arial sample at 16 px with a
+30° rotation differed by 0.87 CSS px vertically. Individual glyph positions,
+perspective transforms and whole-frame similarity are outside these checks.
 During comparison with Chromium 151.0.7922.34 an unstyled canvas in dark mode
 was white in the native renderer and `#121212` in Chromium. The viewport fixture
 sets a white canvas explicitly to isolate authored media rules from browser
