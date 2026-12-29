@@ -112,6 +112,10 @@ function containerHtml() {
     '#reading{position:absolute;left:0;top:42px;container:reading / size;width:56px;height:60px}',
     '#needle{width:9px;height:4px}',
     '#moving {position:absolute;top:84px;left:12px;width:24px;height:10px;transition:width 1s linear}',
+    '#chip {position:absolute;top:98px;left:116px;container:badge / inline-size;',
+    ' --base:12px;--extent:calc(var(--base) * 2);width:var(--extent);height:16px;--tone:#ba1620;background:var(--tone)}',
+    '#chip::after {position:absolute;left:2px;top:2px;content:"";width:8px;height:8px;',
+    ' --spot:#fad112;background:var(--spot)}',
     '@supports (container-type:inline-size) {',
     ' @container deck (min-width:10em) and (height = 120px) and (orientation:landscape) {',
     '   #host::after {background:#0088ff} #host::before {content:none} #inner {width:164px}',
@@ -131,8 +135,11 @@ function containerHtml() {
     '@container deck (width >= 91cqw) {#metric{background:lime}}',
     '@container reading (width > 40cqw) and (height = 50cqh) {#needle{width:14px}}',
     '@layer lower { @container deck (200px = width) {#inner{width:120px}} }',
+    '@container deck (min-width:10em) {#chip{--base:28px;--tone:#147de0}}',
+    '@media (min-width:250px) {@container deck (width >= 200px) {#chip{--tone:#4e179d}}}',
+    '@container badge (width >= 56px) {#chip::after{--spot:#17aa44}}',
     '#item[*|ink-container-match] {width:7px} #strong[*|ink-container-match] {height:8px}',
-    '</style><section id="host"><div id="moving"></div><div id="inner"><div id="item"></div>',
+    '</style><section id="host"><div id="moving"></div><div id="chip"></div><div id="inner"><div id="item"></div>',
     '<div id="strong" class="strong" ink-container-match="d0"></div><div id="metric"></div>',
     '<div id="reading"><div id="needle"></div></div></div></section><div id="other"></div>',
   ].join('\n');
@@ -144,7 +151,8 @@ function containerTsx() {
     'body{margin:0;background:white} button{position:absolute;left:0;top:80px}',
     '#frame{container:panel / inline-size;font-size:20px}',
     '#enter{height:5px;width:10px} @container panel (width >= 101px){#enter{width:50px;transition:width 1s linear}}',
-    '#child{height:20px;width:22px;background:red; @container panel (width >= calc(5em + 1px)) {width:55px;background:blue}}',
+    '#child{height:20px;width:22px;background:red; @container panel (width >= calc(5em + 1px)) {',
+    ' width:55px;background:var(--active);--active:blue}}',
     '#v{writing-mode:vertical-rl;container:turn / inline-size;width:75px;height:125px;position:absolute;top:0;left:130px}',
     '#vchild{width:10px;height:18px;background:orange}',
     '#vlogical{width:8px;height:14px}',
@@ -186,11 +194,29 @@ test('container conditions become typed guards on each subject including pseudo-
   assert.equal(compileStyles('@supports (container:outer / size){a{width:4px}}').rules,1);
   for (const input of ['@container style(--open:1) {p{width:1px}}',
     '@container (max-width:25%) {p{height:2px}}','@container foo (display:flex) {a{color:blue}}',
-    '@container (max-height:2em) {p{--x:100px}}','@container (100px < width > 200px){p{color:red}}',
+    '@container (max-height:2em) {p{--x:100px}} span{width:var(--x)}','@container (100px < width > 200px){p{color:red}}',
     '@container (width == 50px) {p{width:1px}}','@container (width = 50px = 0) {p{width:1px}}',
     '@container (width>5px) {@keyframes fade {to {opacity:0}}}','@container (min-orientation:portrait) {}']) {
     assert.throws(()=>compileStyles(input),WebDiagnostic,input);
   }
+});
+
+test('local container variables use the same subject, specificity and conditional precedence',()=>{
+  const result=compileStyles([
+    '@layer low,high; @layer low {.a {--n:8px; width:var(--n)}}',
+    '@layer high {@container abc (width>20rem){@container (height>10rem){.a {--n:32px}}}}',
+  ].join('\n'));
+  assert.match(result.rust,/guard\(0, false\).*guard\(1, false\)/);
+  assert.doesNotMatch(result.rust,/var\(|--n/);
+  const local=compileStyles('@container (width>0px){.a{width:var(--x);--x:24px}}');
+  assert.equal(local.rules,1);
+  assert.equal(local.rust.match(/css::container::guard/g).length,1);
+  for (const css of [
+    '@container (width>0px){.a{--x:24px}} .a {width:var(--x,8px)}',
+    '.a {--x:8px} @container (width>0px){.a{--x:24px}} .a span{width:var(--x)}',
+    '.a {--x:8px;--chain:var(--x)} @container (width>0px){.a{--x:24px}} .a span{width:var(--chain)}',
+    '.a {--x:8px;width:var(--x)} @container (width>0px){.a{--x:inherit}}',
+  ]) assert.throws(()=>compileStyles(css),e=>e.code==='css-native-variable',css);
 });
 
 function relativeHtml() {
@@ -1238,6 +1264,7 @@ fn main() -> ink_web_render::Result<()> {
             assert_eq!(bounds(&view,"#item"),(if wide {74.} else {20.},24.),"nested queries at {width}");
             assert_eq!(bounds(&view,"#strong"),(33.,8.),"strong specificity, authored attribute");
             assert_eq!(bounds(&view,"#other"),(15.,4.),"outside query container");
+            assert_eq!(bounds(&view,"#chip"),(if wide {56.} else {24.},16.),"conditional custom property chain");
             assert_eq!(bounds(&view,"#metric"),if width==220 {(64.,9.)} else {(18.,8.)},
                 "query operand takes width from the card's parent at {width}");
             assert_eq!(bounds(&view,"#needle"),(if wide {9.} else {14.},4.),
@@ -1245,6 +1272,8 @@ fn main() -> ink_web_render::Result<()> {
             for (x,y,color) in [(20.,16.,if wide {[0,136,255]} else {[255,0,0]}),
                 (60.,16.,if wide {[255;3]} else {[255,0,0]}),
                 (20.,63.,if width==260 {[0,255,0]} else {[255,0,0]}),
+                (126.,108.,if wide {[23,170,68]} else {[250,209,18]}),
+                (136.,108.,match width {260=>[78,23,157],220=>[20,125,224],_=>[186,22,32]}),
                 (20.,32.,if wide {[16,176,112]} else {[170,0,0]})] {
                 let i=4*((y*scale) as usize *frame.width as usize+(x*scale) as usize);
                 assert_eq!(&frame.rgba[i..i+3],&color,"generated pseudo and nested fill at {width}, {y}");

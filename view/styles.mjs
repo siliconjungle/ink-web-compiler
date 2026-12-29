@@ -16,8 +16,6 @@ import {markerGrammar} from './styles/typography.mjs';
 import {imageGrammar} from './styles/image-set.mjs';
 
 class Compiler extends Variables {
-  containers=[];
-  nextContainer=0;
   declarations(nodes, context, keyframes = false) {
     const groups = [];
     for (const node of nodes) {
@@ -62,7 +60,8 @@ class Compiler extends Variables {
     const args = node.prelude?.children ?? [];
     const children = node.block?.children;
     if (type==='container') {
-      const index=this.nextContainer++;
+      const index=this.containerIds.get(node);
+      this.check(index!==undefined,node,'Expected a collected container rule');
       const query=containerQuery(this,node,index);
       this.count.conditions++;
       this.containers.push(index);
@@ -149,12 +148,19 @@ class Compiler extends Variables {
       for (const group of this.declarations(pending,parent.scope)) {
         let selectors = parent.selectors;
         if (group.guards.length || this.containers.length) {
+          const conditions=new Set(this.containers);
+          const scopes=[];
+          for (const guard of group.guards) {
+            if (guard.type==='ContainerConditions') {
+              for (const i of guard.indexes) conditions.add(i);
+            } else scopes.push({type:'PseudoClassSelector',name:'where',children:[guard]});
+          }
           const list = {...parent.list,children:parent.list.children.map(sel => {
             const children = [...sel.children], last = children.at(-1);
             const pseudo = last?.type === 'PseudoElementSelector' || last?.type === 'PseudoClassSelector' &&
               ['before','after'].includes(last.name.toLowerCase());
-            const guards = group.guards.map(guard=>({type:'PseudoClassSelector',name:'where',children:[guard]}));
-            for (const index of this.containers) guards.push({type:'ContainerGuard',index,pseudo});
+            const guards=[...scopes];
+            for (const index of conditions) guards.push({type:'ContainerGuard',index,pseudo});
             children.splice(children.length-Number(pseudo),0,...guards);
             return {...sel,children};
           })};

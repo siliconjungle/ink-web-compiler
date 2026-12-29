@@ -52,7 +52,16 @@ Standalone embedders should construct `let mut queries = css::container::Queries
 
 The pinned [Blitz DOM package](../native/vendor/blitz-dom/NOTICE) exposes the measured physical content box to both Stylo and the Rust predicates. Run `node native/vendor/blitz-dom/regenerate.mjs --check` to verify the installed source and both patches offline. The build and the standalone export include this package directly.
 
-The current host handles size conditions on boxes produced by Blitz. Style and scroll-state queries, custom property definitions within a query, and conditional global definitions such as `@keyframes` report a diagnostic. Declarations can read custom properties defined outside the query.
+Custom properties can be defined and consumed on the same selector. A declaration inside the same query may use a local definition directly. For a consumer outside that query, give the selector a default first.
+
+```css
+.price { --amount: 16px; font-size: var(--amount) }
+@container card (width >= 25rem) {
+  .price { --amount: 24px }
+}
+```
+
+An unmatched descendant might inherit a value from an ancestor with a different query result. A `var()` fallback alone cannot rule that out. The compiler diagnoses unproven inheritance, cross-selector uses of conditional definitions and inherited or reverted conditional variables. The current host handles size conditions on boxes produced by Blitz. Style queries, scroll-state queries and conditional global definitions such as `@keyframes` report a diagnostic.
 
 ## Reactive JSX styles
 

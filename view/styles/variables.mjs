@@ -41,6 +41,9 @@ function guarded(value,where,conditions) {
 export class Variables extends Declarations {
   customCache = new WeakMap();
   cycleCache = new WeakMap();
+  containerIds = new WeakMap();
+  containers = [];
+  nextContainer = 0;
   anonymousLayers = 0;
   // Custom properties are token substitutions. Only values whose cascade can
   // be compiled into static alternatives are accepted. A guard uses :where()
@@ -55,7 +58,13 @@ export class Variables extends Declarations {
       } else if (node.type === 'Atrule') {
         const name = node.name.toLowerCase();
         if (name === 'scope' && node.block) this.collect(node.block.children,{...scope,scoped:true});
-        if (name === 'container' && node.block) this.collect(node.block.children,{...scope,container:true});
+        if (name === 'container' && node.block) {
+          // A consumer may precede its conditional definition in source
+          // order. Reserve the same id that the rule emitter will attach.
+          const index=this.nextContainer++;
+          this.containerIds.set(node,index);
+          this.collect(node.block.children,{...scope,containers:[...scope.containers ?? [],index]});
+        }
         if (name === 'layer') {
           const layers = node.prelude?.children?.[0]?.children ?? [{name:null}];
           for (const layer of layers) {
@@ -75,7 +84,6 @@ export class Variables extends Declarations {
         }
       } else if (node.type === 'Declaration' && node.property.startsWith('--')) {
         this.check(!scope.scoped,node,'Cannot resolve custom property definitions inside @scope');
-        this.check(!scope.container,node,'Cannot resolve custom property definitions inside @container');
         const name = ident.decode(node.property);
         const list = this.variables.get(name) ?? [];
         list.push({...scope,node,key:selectorKey(scope.selectors)});
@@ -102,7 +110,7 @@ export class Variables extends Declarations {
           const name = ident.decode(token.name);
           if (name === ident.decode(entry.node.property)) return true;
           const peers = (this.variables.get(name) ?? []).filter(e => e.key === entry.key);
-          if (peers.length && !peers.some(e=>e.media) && visit(peers.sort(order).at(-1),depth+1)) return true;
+          if (peers.length && !peers.some(e=>e.media || e.containers) && visit(peers.sort(order).at(-1),depth+1)) return true;
           return fallback && scan(this.customTokens(fallback));
         }
         return node.children && scan(node.children);
@@ -114,21 +122,39 @@ export class Variables extends Declarations {
     return result;
   }
 
-  variable(node, context, stack) {
+  variable(node, context, stack, subject) {
     const [token, sep, fallback] = node.children;
     this.check(token?.type === 'Identifier' && token.name.startsWith('--') && (!sep || comma(sep)), node, 'Invalid var() reference');
     const name = ident.decode(token.name);
     if (stack.length >= 32) this.error(node, 'Custom property reference depth exceeded', 'css-native-budget');
     const entries = [...this.variables.get(name) ?? []];
     const key = selectorKey(context);
+    const subjectKey=context===subject ? key : selectorKey(subject);
     const depth = new Map(entries.map(e => [e,e.root && e.key !== key ? -Infinity : scopeDepth(e.selectors,context)]));
-    const exact = entries.some(e => depth.get(e) === 0 && !e.media);
+    const active=e=>!e.media && (!e.containers || e.containers.every(i=>this.containers.includes(i)));
+    const exact = entries.some(e => depth.get(e) === 0 && active(e));
+    const local = entries.some(e=>e.key===key && active(e));
     const scopes = new Set(entries.filter(e => !e.root).map(e => e.key));
     if ((context === null && entries.some(e => !e.root)) || entries.some(e => e.selectors === null)) {
       this.error(node,'Cannot prove nested scope for '+name,'css-native-variable');
     }
     const sorted = entries.sort((a,b) => (depth.get(a) ?? 0) - (depth.get(b) ?? 0) || order(a,b));
     const choices = sorted.map(entry => {
+      if (entry.containers) {
+        // A descendant can have a different nearest container. Only test
+        // the predicate on the actual defining subject, even through an
+        // intermediate custom property that would otherwise be inherited.
+        if (!context || entry.key!==key || key!==subjectKey) {
+          this.error(node,'Cannot prove the same query subject for '+name,'css-native-variable');
+        }
+        const indexes=entry.containers.filter(i=>!this.containers.includes(i));
+        // Without a local default, a nonmatching element might inherit a
+        // matching ancestor's value before the var() fallback is considered.
+        if (indexes.length && !local) {
+          this.error(node,'Conditional '+name+' needs a default on the same selector','css-native-variable');
+        }
+        return {entry,guard:indexes.length ? {type:'ContainerConditions',indexes} : null};
+      }
       const guard = depth.get(entry) === null;
       if (guard && !exact && scopes.size !== 1) this.error(node, 'Cannot prove inherited scope of ' + name, 'css-native-variable');
       if (guard && (!simpleScope(entry.selectors) || !context || (exact && !simpleScope(context,true)))) {
@@ -137,7 +163,7 @@ export class Variables extends Declarations {
       return {entry,guard:guard && (exact ? entry.selectors : inheritedScope(entry.selectors))};
     });
     const missing = cyclic => {
-      if (fallback) return this.substitute(this.customTokens(fallback),context,stack);
+      if (fallback) return this.substitute(this.customTokens(fallback),context,stack,subject);
       if (stack.length) return [{invalid:true,tokens:[],media:[],guards:[]}];
       this.error(node,(cyclic ? 'Cyclic custom property ' : 'No unconditional definition or fallback for ')+name,'css-native-variable');
     };
@@ -153,6 +179,9 @@ export class Variables extends Declarations {
         let values;
         if (mode === 'initial') values = missing(false);
         else if (['inherit','unset','revert','revert-layer'].includes(mode)) {
+          if (entries.some(e=>e.containers)) {
+            this.error(node,'Cannot prove an inherited or reverted query value for '+name,'css-native-variable');
+          }
           const priority = depth.get(entry) ?? 0;
           values = resolve(list.slice(0,i).filter(({entry:other}) =>
             (depth.get(other) ?? 0) < priority ||
@@ -160,7 +189,7 @@ export class Variables extends Declarations {
         } else if (stack.includes(entry) || this.cyclic(entry)) values = missing(true);
         else {
           const inherited = depth.get(entry) < 0;
-          values = this.substitute(parts,entry.selectors,[...stack,entry]).flatMap(value => {
+          values = this.substitute(parts,entry.selectors,[...stack,entry],subject).flatMap(value => {
             if (value.invalid) return missing(false).map(v=>({...v,guards:[...v.guards,...value.guards],media:[...v.media,...value.media]}));
             if (!value.guards.length || !inherited) return [value];
             if (!simpleScope(entry.selectors)) this.error(node,'Cannot prove inherited guard for '+name,'css-native-variable');
@@ -193,14 +222,14 @@ export class Variables extends Declarations {
     }
   }
 
-  substitute(nodes, context, stack = []) {
+  substitute(nodes, context, stack = [], subject = context) {
     let results = [{tokens:[],media:[],guards:[]}];
     for (const node of nodes) {
       this.budget(node);
       let values;
-      if (isFunc(node, 'var')) values = this.variable(node, context, stack);
+      if (isFunc(node, 'var')) values = this.variable(node, context, stack,subject);
       else if (node.children) {
-        values = this.substitute(node.children, context, stack).map(r => ({...r,tokens:[{...node,children:r.tokens}]}));
+        values = this.substitute(node.children, context, stack,subject).map(r => ({...r,tokens:[{...node,children:r.tokens}]}));
       } else {
         for (const r of results) r.tokens.push(node);
         continue;
