@@ -130,6 +130,20 @@ apply at build time.
   hooks. The native tests cover class constructors, fields, bound handlers,
   lifecycle updates, effects and timer cleanup, live module bindings,
   exceptions and cancellation.
+- Async functions, methods and handlers compile to Rust `async` blocks.
+  The first poll runs immediately. Each [await](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#await)
+  resumes as a promise reaction on the same per-view FIFO as
+  [queueMicrotask](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#microtask-queuing),
+  before the next timer. Replay with `wait` advances the same virtual clock
+  used by timers. This includes callbacks that overlap several frames,
+  return promises, or suspend inside `try`, `catch` and `finally`.
+- [Promise](https://tc39.es/ecma262/multipage/control-abstraction-objects.html#sec-promise-objects)
+  supports the constructor, thenable adoption, `then`, `catch`, `finally`,
+  `resolve`, `reject`, `all`, `race`, `any`, `allSettled`, `withResolvers` and
+  `try`. TypeScript must include the corresponding library declarations.
+  `for await…of` accepts the implemented synchronous iterables of values
+  or promises. Custom async iterators, generators, top-level await, network
+  requests and host unhandled-rejection events are outside this implementation.
 - [Children](https://react.dev/reference/react/Children) operations traverse
   nested lists while treating fragments and components as single leaves.
   Mapping and cloning track element identity separately from props. Both

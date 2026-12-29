@@ -197,11 +197,11 @@ export class Generator {
     return `{${code}${get}}`;
   }
   closure(node,outer,hint,initializer) {
-    if (!initializer && (!node.body || node.asteriskToken || modifier(node,K.AsyncKeyword)))
-      this.fail(node,'A native component or handler requires a synchronous function body');
+    if (!initializer && (!node.body || node.asteriskToken))
+      this.fail(node,'A native function needs a body. Generators are not supported.');
     const name=initializer?hint:node.name?textOf(node.name):hint??'closure';
     const symbol=`ink_${rustName(name)}_${this.counter++}`;
-    const fn={parent:outer.fn,captures:new Set(),arrow:ts.isArrowFunction(node)};
+    const fn={parent:outer.fn,captures:new Set(),arrow:ts.isArrowFunction(node),async:!initializer && modifier(node,K.AsyncKeyword)};
     const scope=new Scope(outer,fn);
     const source=node.getSourceFile(), pos=source.getLineAndCharacterOfPosition(node.getStart(source));
     this.locations.push({symbol,name,source:this.graph.relative(source.fileName),line:pos.line+1,column:pos.character+1});
@@ -227,7 +227,13 @@ export class Generator {
     else body+=`Ok(${this.expr(node.body,scope)})`;
     const captures=[...fn.captures];
     const bind=captures.map((variable,i)=>`let ${variable}=captured[${i}];`).join('\n');
-    this.functions.push(`fn ${symbol}(cx:&Cx,captured:&[V],this_arg:V,args:&[V])->Result<V>{\n${bind}\n${body}\n}`);
+    const code=fn.async?`cx.start_async(captured,this_arg,args,move |owner,captures,params|async move {
+      let cx:&Cx=&owner;
+      let captured=&captures[..];
+      let args=&params[..];
+      ${bind}\n${body}\n
+    })`:`${bind}\n${body}`;
+    this.functions.push(`fn ${symbol}(cx:&Cx,captured:&[V],this_arg:V,args:&[V])->Result<V>{\n${code}\n}`);
     return `cx.function(${quote(name)},${symbol},&[${captures}])`;
   }
   child(node,scope) {
@@ -416,7 +422,17 @@ export class Generator {
     return `{let lhs=${x};let rhs=${y};${operation}}`;
   }
   expr(input,scope,hint) {
+    const rust=this.expression(input,scope,hint);
+    // Both the receiver and earlier operands can survive an await, even if
+    // a later handler replaces or removes them in the original collection.
+    return scope.fn?.async?`cx.retain_local(${rust})`:rust;
+  }
+  expression(input,scope,hint) {
     const node=peel(input);
+    if(ts.isAwaitExpression(node)){
+      if(!scope.fn?.async)this.fail(node,'await requires a native async function body');
+      return `cx.suspend(${this.expr(node.expression,scope)}).await?`;
+    }
     const expr=n=>this.expr(n,scope);
     if (ts.isIdentifier(node)) return this.identifier(node,scope);
     if (ts.isStringLiteralLike(node)) return literal(node.text);
@@ -557,6 +573,8 @@ export class Generator {
         }
       }
       const code=this.statements(block.statements,scope);
+      if(scope.fn?.async)
+        return `async {\n${init}${code}Result::<(u32,V)>::Ok((0,V::Undefined))\n}.await`;
       return `(||->Result<(u32,V)>{\n${init}${code}Ok((0,V::Undefined))\n})()`;
     };
     let code=`{let mut ${result}=${protectedBlock(node.tryBlock)};\n`;
@@ -564,6 +582,7 @@ export class Generator {
       code+=`if let Err(reason)=${result} { ${result}=${protectedBlock(node.catchClause.block,node.catchClause)}; }\n`;
     }
     if (node.finallyBlock) {
+      if(outer.fn?.async) code+=`cx.retain_completion(&${result});\n`;
       code+=`let cleanup=${protectedBlock(node.finallyBlock)};\nif !matches!(cleanup,Ok((0,_))){${result}=cleanup;}\n`;
     }
     code+=`match ${result}? { (0,_)=>(), (1,value)=>{${this.returned(outer,'value')}},\n`;
@@ -571,6 +590,10 @@ export class Generator {
     return code+' _=>unreachable!()}}\n';
   }
   stmt(n,scope,label) {
+    const out=this.statement(n,scope,label);
+    return scope.fn?.async?`{let _mark=cx.scope_mark();${out}}\n`:out;
+  }
+  statement(n,scope,label) {
     const expr=n=>this.expr(n,scope);
     if (ts.isBlock(n)) return `{${this.statements(n.statements,new Scope(scope))}}\n`;
     if (ts.isVariableStatement(n)) return this.variables(n.declarationList,scope);
@@ -598,10 +621,12 @@ export class Generator {
     if (ts.isForOfStatement(n) || ts.isForInStatement(n)) {
       const iter=this.uid('item'),inner=this.control(scope,'loop',label);
       const decl=n.initializer;
-      if (n.awaitModifier || !ts.isVariableDeclarationList(decl)) this.fail(n);
+      if (n.awaitModifier && !scope.fn?.async || !ts.isVariableDeclarationList(decl)) this.fail(n);
       const init=this.declarations(decl,inner);
       const source=ts.isForOfStatement(n)?`cx.iter(${expr(n.expression)})?`:`cx.entries(${expr(n.expression)}).into_iter().map(|(k,_)|cx.string(k))`;
-      return `'${inner.control.id}: for ${iter} in ${source}{cx.tick()?;${init}${this.bind(decl.declarations[0].name,iter,inner)}${this.branch(n.statement,inner)}}\n`;
+      const value=n.awaitModifier?`cx.suspend(${iter}).await?`:iter;
+      const mark=scope.fn?.async?'let _item=cx.scope_mark();':'';
+      return `'${inner.control.id}: for ${iter} in ${source}{cx.tick()?;${mark}${init}${this.bind(decl.declarations[0].name,value,inner)}${this.branch(n.statement,inner)}}\n`;
     }
     if (ts.isForStatement(n) || ts.isWhileStatement(n) || ts.isDoStatement(n)) {
       const inner=this.control(scope,'loop',label),first=this.uid('first');

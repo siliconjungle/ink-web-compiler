@@ -870,3 +870,127 @@ test('native promises preserve iterable order, rejection values and first resolu
   assert.equal(state(4),'|Y|B||true,true,X,Y||0|0||7|once|original');
   assert.equal(state(8),'A,B|Y|B|A|true,true,X,Y|A,X,B|0|0||7|once|original');
 });
+
+test('async TSX handlers compile to Rust futures and resume in microtask order',native,t=>{
+  const view=compileView('future.tsx',{source:`
+  import {useState} from "react";
+  type Row={label:string};
+  const delay=<T,>(value:T,ms:number)=>new Promise<T>(ok=>setTimeout(()=>ok(value),ms));
+  export default function Panel(){
+    const [log,set]=useState<string[]>([]);
+    const record=(x:string)=>set(v=>[...v,x]);
+    const task=async function step(n:number):Promise<Row>{
+      if(n>0)return step(n-1);
+      return await delay({label:"done"},5)
+    };
+    async function enter(){
+      record("start");
+      try {
+        const early=await "early";
+        record(early);
+        const {label}=await task(2);
+        record(label);
+        await Promise.reject({status:"closed"});
+      } catch (error){
+        const fault=error as {status:string};
+        record((await delay(fault,3)).status);
+        return "result";
+      } finally {
+        record(await delay("cleanup",2));
+      }
+    }
+    return <button id="go" onClick={()=>{
+      const p=enter();
+      queueMicrotask(()=>record("queued"));
+      setTimeout(()=>record("timer"),0);
+      p.then(x=>record(x||"missing"));
+      record(p instanceof Promise?"promise":"bad")
+    }}>{log.join(",")}</button>
+  }`});
+  assert.match(view.rust,/cx\.start_async\(/);
+  assert.match(view.rust,/async move/);
+  assert.match(view.rust,/\.await\?/);
+  const {run}=isolate(t,view);
+  const at=ms=>text(run([click('#go'),wait(ms)],['#go']),'#go');
+  const before='start,promise,early,queued,timer';
+  assert.equal(at(0),before);
+  assert.equal(at(5),before+',done');
+  assert.equal(at(8),before+',done,closed');
+  assert.equal(at(10),before+',done,closed,cleanup,result');
+});
+
+
+test('async JSX retains displaced operands, thrown objects and iteration state across collections',native,t=>{
+  const view=compileView('frames.jsx',{source:`
+    import {useState} from "react";
+    const pause=(n=1)=>new Promise(ok=>setTimeout(()=>ok(n),n));
+    async function guarded(throwing){
+      try{
+        const item={tag:throwing?"throw":"return"};
+        if(throwing)throw item;
+        return item;
+      }finally{
+        await pause()
+      }
+    }
+    const make=label=>({label,async read(other){await pause();return this.label+other}});
+    export default function Form(){
+      const [out,set]=useState([]);
+      const put=x=>set(a=>[...a,x]);
+      async function change(){
+        const items=[make("was")];
+        const more=[{label:"first"}];
+        const use=(v,x)=>v.label+x;
+        setTimeout(()=>{items[0]=make("now");more.length=0;set(a=>a.slice())},0);
+        const reading=items[0].read(await pause(2));
+        put(await reading);
+        const v=await guarded(false);put(v.tag);
+        try {await guarded(true)}catch(reason){put(reason.tag)}
+        const pending=[{label:"old"}];
+        setTimeout(()=>{pending[0]={label:"new"};set(a=>a.slice())},0);
+        put(use(...pending,await pause(3)));
+        for await(const x of [Promise.resolve(1),pause(2),3]){
+          try{
+            if(x===2)continue;
+            put(x);
+          }finally{put(await pause(1)+10)}
+        }
+        const results=await Promise.all(["a","b","c"].map(async (label,i)=>{
+          await pause(3-i);return label.toUpperCase()
+        }));
+        put(results.join(""));
+      }
+      return <button id="go" onClick={change}>{out.join("|")}</button>
+    }`});
+  const {run}=isolate(t,view);
+  assert.equal(text(run([click('#go'),wait(40)],['#go']),'#go'),'was2|return|throw|old3|1|11|11|3|11|ABC');
+});
+
+test('async TSX cleanup cancels obsolete responses and separates overlapping calls',native,t=>{
+  const view=compileView('search.tsx',{source:`
+    import {useState,useEffect} from "react";
+    type Match={term:string};
+    async function query(term:string):Promise<Match>{
+      return new Promise(done=>setTimeout(()=>done({term}),term==='first'?20:4));
+    }
+    export default function Search(){
+      const [term,choose]=useState("first");
+      const [answer,replace]=useState("working");
+      useEffect(()=>{
+        let live=true;
+        const read=async ()=>{
+          const response=await query(term);
+          if(live)replace(response.term);
+        };
+        void read();
+        return ()=>{live=false};
+      },[term]);
+      return <button id="switch" onClick={()=>choose("second")}>{answer}</button>
+    }`});
+  const {run}=isolate(t,view);
+  const at=actions=>text(run(actions,['#switch']),'#switch');
+  assert.equal(at([wait(20)]),'first');
+  assert.equal(at([wait(2),click('#switch'),wait(3)]),'working');
+  assert.equal(at([wait(2),click('#switch'),wait(4)]),'second');
+  assert.equal(at([wait(2),click('#switch'),wait(30)]),'second');
+});
