@@ -23,9 +23,6 @@ function declaration(probe,node) {
   if (prop==='backdrop-filter') return false;
   if (node.value?.type !== 'Value') return false;
   const tokens=node.value.children;
-  // Size predicates use the host's content boxes. Relative lengths in
-  // ordinary property values still go through Stylo's missing size hook.
-  if (has(tokens,n=>n.type==='Dimension' && /^cq(w|h|i|b|min|max)$/i.test(n.unit))) return false;
   // A spanner disables the column layout for its parent in the pinned
   // engine. Avoid enabling a multi-column enhancement that requires one.
   if (prop==='column-span' && id(tokens[0])==='all') return false;

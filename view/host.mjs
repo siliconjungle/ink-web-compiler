@@ -89,6 +89,9 @@ serde_json = "1"
 [patch.crates-io]
 selectors = {path = ${JSON.stringify(join(native,'vendor','selectors'))}}
 
+[patch."https://github.com/DioxusLabs/blitz"]
+blitz-dom = {path = ${JSON.stringify(join(native,'vendor','blitz-dom'))}}
+
 [profile.dev]
 debug = 0
 

@@ -17,7 +17,7 @@ clap = { version = "4", features = ["derive"] }
 keyboard-types = "0.8"
 anyrender = "0.16.0"
 anyrender_vello_cpu = { version = "0.20.0", features = ["filters"] }
-blitz-dom = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["system-fonts", "svg", "woff", "text-transform-icu", "floats"] }
+blitz-dom = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["system-fonts", "svg", "woff", "text-transform-icu", "floats", "writing-mode"] }
 blitz-paint = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512" }
 blitz-traits = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", features = ["data-uri"] }
 blitz-shell = { git = "https://github.com/DioxusLabs/blitz", rev = "5a130bcb418d6d51215196f982bf7b26a73d4512", default-features = false, features = ["winit"], optional = true }
@@ -45,3 +45,7 @@ strip = true
 [patch.crates-io]
 # Expose Servo's specificity builder for the CSS compiler. See vendor/selectors/NOTICE.
 selectors = { path = "vendor/selectors" }
+
+[patch."https://github.com/DioxusLabs/blitz"]
+# Feed physical container sizes to Stylo. See vendor/blitz-dom/NOTICE.
+blitz-dom = { path = "vendor/blitz-dom" }

@@ -194,6 +194,7 @@ function lower(values,options) {
     source += value.text+';';
   }
   const result=declarations(source,options.filename,holes,options.resource);
+  if (result.containerUnits) options.containerUnits=true;
   // A hole must be consumed by a typed constructor, never as part of an
   // identifier, quoted string, unit, URL or another numeric token.
   for (const slot of holes.values()) if (!slot.used) throw unsupported;
@@ -301,7 +302,7 @@ export function compileDynamic(object,options) {
     });
     const result = mixed ? '(__ink_out, __ink_pair.into_iter().collect::<Vec<_>>())' : '__ink_out';
     return {rust:'{\n'+init.join('\n')+'\nlet mut __ink_out = css::Declarations::new();\n'+declarations.join('\n')+'\n'+result+'\n}',mixed,
-      fields:fields.length,slots:fields.reduce((n,f)=>n+f.width,0)};
+      fields:fields.length,slots:fields.reduce((n,f)=>n+f.width,0),...options.containerUnits ? {containerUnits:true} : {}};
   } catch (error) {
     if (error !== unsupported) throw error;
   }

@@ -205,14 +205,16 @@ export function acceptsConditions(unit,supports,query) {
 function sheet(compiler,children) {
   const rules = activeRules(compiler,children);
   compiler.collect(rules);
-  return 'css::Sheet(' + compiler.rules(rules) + ')';
+  const rust='css::Sheet(' + compiler.rules(rules) + ')';
+  return compiler.count.containerUnits ? rust+'.with_container_units()' : rust;
 }
 
 // Internal graph entry. Source locations on the expanded nodes retain the
 // consuming file for each declaration, even across nested CSS imports.
-export function compileStyleGraph(children,{filename,resource}) {
+export function compileStyleGraph(children,{filename,resource,containerUnits}) {
   const compiler=new Compiler({filename,diagnostics:[]});
   compiler.resource=resource;
+  if (containerUnits) compiler.count.containerUnits=true;
   return {rust:sheet(compiler,children),...compiler.count};
 }
 

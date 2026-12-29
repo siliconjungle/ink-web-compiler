@@ -93,6 +93,7 @@ pub enum Rule {
     Order(Vec<LayerName>, u32, u32),
     Media(fn(&Media) -> bool, Vec<Rule>),
     Container(container::Query, Vec<Rule>),
+    ContainerUnits,
     Font(Box<font::Descriptors>, u32, u32),
     Keyframes(&'static str, Vec<Frame>, u32, u32),
 }
@@ -442,6 +443,7 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media, device: &Device
                 result.extend(rules(children, lock, media, device));
                 continue;
             }
+            Rule::ContainerUnits => continue,
             Rule::Media(matches, children) => {
                 if matches(media) {
                     result.extend(rules(children, lock, media, device));

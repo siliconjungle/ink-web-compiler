@@ -1,10 +1,10 @@
-//! Size-query conditions over the host's actual content boxes. Stylo's Servo
-//! TElement bridge in this Blitz version does not supply query_container_size.
-//! Keep the condition outside the stylesheet and let Stylo match and cascade
+//! Query predicates and Stylo's container units use the same content boxes.
+//! Keep the predicate outside the stylesheet and let Stylo match and cascade
 //! the original selectors with a zero-specificity private guard.
 use super::{AttrOp, AttrTest, Case, Part, Rule, Selector, Sheet, selectors, v};
 use ::selectors::attr::{AttrSelectorWithOptionalNamespace, NamespaceConstraint};
 use blitz_dom::{BaseDocument, NodeId, QualName};
+use std::collections::HashMap;
 use std::fmt::Write;
 use style::invalidation::element::restyle_hints::RestyleHint;
 use style::servo_arc::Arc;
@@ -68,7 +68,26 @@ pub fn guard(id: u32, pseudo: bool) -> Part {
     Part::Where(selectors(vec![Selector::from_components(vec![flag])]))
 }
 
-pub struct Queries(Vec<Query>);
+#[derive(Clone, Copy, PartialEq)]
+struct ContainerSize {
+    content: Option<(f32, f32)>,
+    kind: v::ContainerType,
+    vertical: bool,
+}
+
+impl Sheet {
+    /// Include container sizes in invalidation when a declaration uses
+    /// container-relative units, even in inline styles or keyframes.
+    pub fn with_container_units(mut self) -> Self {
+        self.0.push(Rule::ContainerUnits);
+        self
+    }
+}
+
+pub struct Queries {
+    conditions: Vec<Query>,
+    sizes: Option<HashMap<NodeId, ContainerSize>>,
+}
 
 impl Queries {
     pub fn new(sheet: &Sheet) -> Self {
@@ -88,13 +107,20 @@ impl Queries {
         }
         let mut list = Vec::new();
         collect(&sheet.0, &mut list);
-        Self(list)
+        Self {
+            conditions: list,
+            sizes: sheet
+                .0
+                .iter()
+                .any(|r| matches!(r, Rule::ContainerUnits))
+                .then(HashMap::new),
+        }
     }
 
     /// Resolve at the current frame time. Cascading a parent query can
     /// resize a nested container, so repeat only when answers changed.
-    pub fn settle(&self, doc: &mut BaseDocument) -> crate::Result<bool> {
-        if self.0.is_empty() {
+    pub fn settle(&mut self, doc: &mut BaseDocument) -> crate::Result<bool> {
+        if self.conditions.is_empty() && self.sizes.is_none() {
             return Ok(false);
         }
         // An element mounted during this style update has no before-change
@@ -141,7 +167,7 @@ impl Queries {
         Err("Container layout did not stabilize in 32 passes".into())
     }
 
-    fn sync(&self, doc: &mut BaseDocument) -> bool {
+    fn sync(&mut self, doc: &mut BaseDocument) -> bool {
         let Some(root) = doc.try_root_element() else {
             return false;
         };
@@ -151,6 +177,10 @@ impl Queries {
         let (viewport_width, viewport_height) = doc.viewport().logical_size();
         let name = QualName::new(None, NS.into(), NAME.into());
         let mut changes = Vec::new();
+        let mut sizes = self
+            .sizes
+            .as_ref()
+            .map(|old| HashMap::with_capacity(old.len()));
         // The closest eligible ancestor wins even when its condition is
         // false. Restore each prior answer on leaving the container.
         enum Step {
@@ -158,9 +188,9 @@ impl Queries {
             Restore(Vec<(usize, bool)>),
         }
         let mut stack = vec![Step::Visit(root.id)];
-        let mut answers = vec![false; self.0.len()];
+        let mut answers = vec![false; self.conditions.len()];
         let emit = |answers: &[bool], prefix: char, out: &mut String| {
-            for (query, matched) in self.0.iter().zip(answers) {
+            for (query, matched) in self.conditions.iter().zip(answers) {
                 if *matched {
                     let _ = write!(out, "{prefix}{} ", query.id);
                 }
@@ -190,13 +220,18 @@ impl Queries {
                 let kind = *style_box.get_container_type();
                 if kind.intersects(v::ContainerType::SIZE | v::ContainerType::INLINE_SIZE) {
                     let vertical = style.writing_mode.is_vertical();
-                    let display = style_box.get_display();
-                    let principal =
-                        !display.is_none() && !display.is_contents() && !display.is_inline_flow();
-                    let layout = node.unrounded_layout();
-                    let width = (layout.content_box_width() - layout.scrollbar_size.width).max(0.);
-                    let height =
-                        (layout.content_box_height() - layout.scrollbar_size.height).max(0.);
+                    let content = node.query_container_content_box(style_box.get_display());
+                    if let Some(current) = &mut sizes {
+                        current.insert(
+                            id,
+                            ContainerSize {
+                                content,
+                                kind,
+                                vertical,
+                            },
+                        );
+                    }
+                    let (width, height) = content.unwrap_or_default();
                     let metrics = Metrics {
                         width,
                         height,
@@ -208,7 +243,7 @@ impl Queries {
                         viewport_height,
                     };
                     let names = style_box.get_container_name();
-                    for (i, query) in self.0.iter().enumerate() {
+                    for (i, query) in self.conditions.iter().enumerate() {
                         if !query.eligible(kind, vertical)
                             || query
                                 .name
@@ -216,7 +251,7 @@ impl Queries {
                         {
                             continue;
                         }
-                        let answer = principal && (query.test)(&metrics);
+                        let answer = content.is_some() && (query.test)(&metrics);
                         if answers[i] != answer {
                             prior.push((i, answers[i]));
                             answers[i] = answer;
@@ -226,21 +261,40 @@ impl Queries {
             }
             // Generated pseudo-elements can query their originating element.
             emit(&answers, 'p', &mut flags);
-            let previous = node
-                .attrs()
-                .and_then(|attrs| attrs.iter().find(|a| a.name == name))
-                .map(|a| a.value.as_str())
-                .unwrap_or_default();
-            if previous != flags {
-                changes.push((id, flags));
+            if !self.conditions.is_empty() {
+                let previous = node
+                    .attrs()
+                    .and_then(|attrs| attrs.iter().find(|a| a.name == name))
+                    .map(|a| a.value.as_str())
+                    .unwrap_or_default();
+                if previous != flags {
+                    changes.push((id, flags));
+                }
             }
             if !prior.is_empty() {
                 stack.push(Step::Restore(prior));
             }
             stack.extend(node.children.iter().rev().copied().map(Step::Visit));
         }
+        // Recompute dependent lengths even if no boolean breakpoint changed.
+        // A former container that lost its type also invalidates its subtree.
+        let mut resized = false;
+        if let (Some(old), Some(current)) = (&mut self.sizes, sizes) {
+            for id in current
+                .keys()
+                .chain(old.keys().filter(|id| !current.contains_key(id)))
+            {
+                if old.get(id) != current.get(id)
+                    && let Some(node) = doc.get_node_mut(*id)
+                {
+                    node.set_restyle_hint(RestyleHint::restyle_subtree());
+                    resized = true;
+                }
+            }
+            *old = current;
+        }
         if changes.is_empty() {
-            return false;
+            return resized;
         }
         let mut mutation = doc.mutate();
         for (id, flags) in changes {

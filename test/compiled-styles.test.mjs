@@ -11,6 +11,7 @@ import {ts} from '@ink/web-syntax';
 import {compileInline, compileStyles, raiseStyles} from '../view/styles.mjs';
 import {checkedNode, compileDynamic} from '../view/styles/dynamic.mjs';
 import {compileView} from '../view/compiler.mjs';
+import {exportRustView} from '../view/host.mjs';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 
@@ -168,7 +169,7 @@ test('container conditions become typed guards on each subject including pseudo-
   const nested=containerTsx().rust;
   assert.match(nested,/css::container::Axis::Block, css::container::Axis::Inline/);
   assert.match(nested,/css::media_length\(/);
-  assert.equal(compileStyles('@supports (width:calc(1cqi + 2px)){a{width:4px}}').rules,0);
+  assert.equal(compileStyles('@supports (width:calc(1cqi + 2px)){a{width:4px}}').rules,1);
   assert.equal(compileStyles('@supports (container:outer / size){a{width:4px}}').rules,1);
   for (const input of ['@container style(--open:1) {p{width:1px}}',
     '@container (max-width:25%) {p{height:2px}}','@container foo (display:flex) {a{color:blue}}',
@@ -177,6 +178,70 @@ test('container conditions become typed guards on each subject including pseudo-
     '@container (width>5px) {@keyframes fade {to {opacity:0}}}','@container (min-orientation:portrait) {}']) {
     assert.throws(()=>compileStyles(input),WebDiagnostic,input);
   }
+});
+
+function relativeHtml() {
+  // Deliberately no @container. Lengths alone need a post-layout pass.
+  const source=[
+    '<style>body{margin:0;background:white}',
+    '#outer{width:80%;height:160px;border:4px solid black;padding:6px;box-sizing:border-box;container:box / size}',
+    '#item{width:50cqw;height:50cqh;background:red}',
+    '#inner{container-type:inline-size;width:50%;height:24px}',
+    '#nested{width:50cqi;height:25cqb;background:blue}',
+    '#math{width:calc(50cqmax - 4px);height:10cqmin}',
+    '#free{width:10cqi;height:10cqh}',
+    '#v{writing-mode:vertical-rl;container-type:size;width:80px;height:128px}',
+    '#turn{width:60px;height:80px;container-type:size} #deep{width:25cqi;height:50cqb}',
+    '#vert{width:50cqi;height:50cqb}</style>',
+    '<section id="outer"><div id="item"></div><div id="inner"><div id="nested"></div></div>',
+    '<div id="math"></div></section><div id="free"></div>',
+    '<div id="v"><div id="vert"></div><div id="turn"><div id="deep"></div></div></div>',
+  ].join('\n');
+  return compileView('units.html',{source});
+}
+
+function relativeTsx() {
+  const source=[
+    'import {useState} from "react";',
+    'export default function Panels(){const [n,set]=useState(1);',
+    ' return <main><style>{"body{margin:0} #shell{height:100px} #inner{container-type:inline-size;width:50%;height:20px}"}</style>',
+    ' <button id="go" onClick={()=> set(n % 4 + 1)}>Resize</button>',
+    ' <div id="shell" style={{width:100*n,containerType:n===4?"normal":"size"}}>',
+    ' <div id="fixed" style={{width:"50cqi",height:"10cqh"}}/>',
+    ' <div id="dynamic" style={{width:`${n*10}cqw`,height:12}}/>',
+    ' <div id="inner"><div id="leaf" style={{width:"50cqw",height:"20cqh"}}/></div></div></main>}',
+  ].join('\n');
+  return compileView('panels.tsx',{source});
+}
+
+test('container-relative lengths request measurement only for live declarations',()=>{
+  const direct=relativeHtml().rust;
+  for (const suffix of ['Cqw','Cqh','Cqi','Cqb','Cqmin','Cqmax']) assert.ok(direct.includes('css::Unit::'+suffix));
+  assert.doesNotMatch(direct,/css::Rule::Container\(/);
+  for (const source of [direct,relativeTsx().rust,
+    compileView('units.html',{source:'<div style="height:2cqb"></div>'}).rust,
+    compileView('dynamic.tsx',{source:'export default function Tile({n}:{n:number}){return <div style={{width:`${n}cqi`}}/>}'}).rust,
+    compileStyles('@supports (width:1cqi) {:root{--w:5cqw} .a {width:var(--w)}}').rust,
+  ]) assert.match(source,/\.with_container_units\(\)/);
+  assert.equal(compileInline('height:1cqh').containerUnits,true);
+  assert.equal(dynamicProgram('{width:`${x}cqw`}').containerUnits,true);
+  const inert=':root{--unused:1cqi} @supports (width:1cqw) {.x{width:15px;content:"2cqb"}}';
+  assert.doesNotMatch(compileStyles(inert).rust,/with_container_units/);
+});
+
+test('standalone exports carry verified container support with relative Cargo paths',t=>{
+  const tmp=mkdtempSync(join(tmpdir(),'ink-container-export-'));
+  t.after(()=>rmSync(tmp,{recursive:true,force:true}));
+  const {directory,manifest}=exportRustView(relativeHtml(),join(tmp,'app'));
+  const cargo=readFileSync(manifest,'utf8');
+  assert.match(cargo,/\[patch\."https:\/\/github\.com\/DioxusLabs\/blitz"\]/);
+  assert.match(cargo,/blitz-dom = \{ path = "vendor\/blitz-dom" \}/);
+  const vendor=join(directory,'vendor','blitz-dom');
+  for (const file of [manifest,join(vendor,'Cargo.toml')]) {
+    assert.doesNotMatch(readFileSync(file,'utf8'),/path\s*=\s*"([/\\]|[A-Za-z]:)/);
+  }
+  const result=execFileSync(process.execPath,[join(vendor,'regenerate.mjs'),'--check'],{cwd:tmp,encoding:'utf8'});
+  assert.match(result,/Verified blitz-dom [a-f0-9]{40} SHA-256 [a-f0-9]{64}/);
 });
 
 function liveProgram() {
@@ -1057,12 +1122,14 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     const native = fileURLToPath(new URL('../native/',import.meta.url));
     const tmp = mkdtempSync(join(tmpdir(),'ink-css-'));
     t.after(() => rmSync(tmp,{recursive:true,force:true}));
-    const deps = read('../native/Cargo.toml').split('\n').filter(line => /^blitz-(dom|traits) = /.test(line));
+    const deps = read('../native/Cargo.toml').split('[dependencies]')[1].split('\n[')[0]
+      .split('\n').filter(line => /^blitz-(dom|traits) = /.test(line));
     assert.equal(deps.length,2);
     const toml = [
       '[package]','name = "ink-css-probe"','version = "0.1.0"','edition = "2024"',
       '[features]', 'window = ["ink-web-render/window"]', '[dependencies]',...deps,'ink-web-render = { path = ' + JSON.stringify(native) + ' }',
       '[patch.crates-io]','selectors = { path = ' + JSON.stringify(join(native,'vendor','selectors')) + ' }',
+      '[patch."https://github.com/DioxusLabs/blitz"]','blitz-dom = { path = ' + JSON.stringify(join(native,'vendor','blitz-dom')) + ' }',
       '[profile.dev]', 'debug = 0','',
     ].join('\n');
     const lock = read('../native/Cargo.lock') + [
@@ -1075,7 +1142,7 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
-    code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx;');
+    code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx; mod relative; mod panels;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
@@ -1085,6 +1152,8 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     writeFileSync(join(tmp,'src/image_view.rs'),imageProgram(tmp).rust);
     writeFileSync(join(tmp,'src/cards.rs'),containerHtml().rust);
     writeFileSync(join(tmp,'src/container_tsx.rs'),containerTsx().rust);
+    writeFileSync(join(tmp,'src/relative.rs'),relativeHtml().rust);
+    writeFileSync(join(tmp,'src/panels.rs'),relativeTsx().rust);
     const out = execFileSync('cargo',['run','--quiet','--locked','--jobs','1'],{
       cwd:tmp, timeout:700_000, encoding:'utf8', maxBuffer:8_000_000,
       env:{...process.env,CARGO_TARGET_DIR:resolve(process.env.CARGO_TARGET_DIR ?? join(native,'target'))},
@@ -1172,6 +1241,34 @@ fn main() -> ink_web_render::Result<()> {
         let frame=initial.paint(true)?;
         let i=4*(16*frame.width as usize+60);
         assert_eq!(&frame.rgba[i..i+3],&[255;3],"unmatched generated content removed on first layout");
+    }
+    {
+        use ink_web_render::{Action,Screen,View};
+        let screen=Screen {width:400,height:320,scale:1.,dark:false};
+        let mut view=View::new(relative::program(),screen)?;
+        for (width,scale) in [(400,1.),(500,2.),(300,2.),(400,1.)] {
+            view.resize(Screen {width,scale,..screen})?;
+            let frame=view.paint(true)?;
+            let half=(width as f64*0.8-20.)/2.;
+            for (name,w,h) in [("#item",half,70.),("#nested",half/2.,35.),("#math",half-4.,14.),
+                               ("#free",width as f64/10.,32.),("#vert",64.,40.),("#deep",20.,30.)] {
+                let e=&view.inspect(name)?[0];
+                assert_eq!((e.width,e.height),(w,h),"container units {name} at {width}");
+            }
+            for (x,rgb) in [(half+8.,[255,0,0]),(half+12.,[255;3])] {
+                let pos=4*((16.*scale) as usize*frame.width as usize+(x as f32*scale) as usize);
+                assert_eq!(&frame.rgba[pos..pos+3],&rgb,"painted relative width at {width}");
+            }
+        }
+        let mut view=View::new(panels::program(),Screen {width:520,height:360,..screen})?;
+        for n in [1,2,3,4,1,2] {
+            let (w,h)=if n==4 {(520,360)} else {(100*n,100)};
+            for (name,x,y) in [("#fixed",w/2,h/10),("#dynamic",n*w/10,12),("#leaf",25*n,h/5)] {
+                let e=&view.inspect(name)?[0];
+                assert_eq!((e.width,e.height),(x as f64,y as f64),"reactive {name} at step {n}");
+            }
+            view.dispatch(&Action::Click{selector:"#go".to_owned()})?;
+        }
     }
     {
         use ink_web_render::{Action,Screen,View};

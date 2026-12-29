@@ -15,6 +15,7 @@ export class Values extends StyleContext {
     const n = this.scalar(node,positiveOnly ? 0 : -Infinity);
     const unit = node.type === 'Number' && Number(node.value) === 0 ? 'px' : node.type === 'Dimension' && node.unit.toLowerCase();
     if (!units.has(unit)) this.error(node, 'Expected a CSS length');
+    if (unit.startsWith('cq')) this.count.containerUnits=true;
     return 'css::v::NoCalcLength::new(css::Unit::' + units.get(unit) + ', ' + n + ')';
   }
 
