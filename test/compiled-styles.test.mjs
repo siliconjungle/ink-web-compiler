@@ -512,6 +512,8 @@ test('typographic controls and column resets use exact longhand constructors',()
   }
 });
 
+sources.responsive_images = 'html,body{margin:0} #image {width:20px;height:20px}';
+
 sources.scopes = [
   ':root { --direct:30px }',
   '@scope (.inner) { .item {width:80px} }',
@@ -952,6 +954,27 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        use ink_web_render::{Program,Screen,StyleBook,V,View};
+        let program=Program {
+            title:"Densities",
+            start:|cx| Ok(cx.component(V::Lit("div"),cx.object(&[("id",V::Lit("image")),("style",cx.inline_style(0))]))),
+            styles:|| {
+                let gradient=|name| css::linear(css::Direction::Angle(css::v::Angle::from_degrees(180.)),
+                    vec![css::Stop::SimpleColorStop(css::named_color(name));2],false);
+                let image=css::image_set(vec![(gradient("red"),1.,None),(gradient("blue"),2.,None)]);
+                let property=css::P::BackgroundImage(css::lh::background_image::SpecifiedValue(vec![image].into()));
+                Ok(StyleBook {sheet:responsive_images(),inline:vec![vec![(property,false)]]})
+            },
+        };
+        let screen=Screen {width:20,height:20,scale:1.,dark:false};
+        let mut view=View::new(program,screen)?;
+        for (scale,rgb) in [(1.,[255,0,0]),(1.5,[0,0,255]),(3.,[0,0,255]),(1.,[255,0,0])] {
+            view.resize(Screen {scale,..screen})?;
+            let output=view.paint(true)?;
+            assert_eq!(&output.rgba[4*55..4*55+3],&rgb,"inline image-set at {scale}");
+        }
+    }
     {
         use ink_web_render::{Screen,View};
         for (width,w,h) in [(145,17.,27.),(160,93.,27.),(176,61.,27.),(200,61.,19.),(239,61.,19.),(240,93.,19.)] {

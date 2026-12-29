@@ -10,6 +10,7 @@ pub mod dynamic;
 use blitz_dom::{BaseDocument, NodeId, QualName};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use cssparser::SourceLocation;
+use style::device::Device;
 use style::invalidation::element::restyle_hints::RestyleHint;
 use style::properties::{PropertyDeclarationBlock, declaration_block::Importance};
 use style::selector_parser::SelectorImpl;
@@ -315,11 +316,72 @@ impl FocusRing {
     }
 }
 
-fn block(declarations: &Declarations) -> PropertyDeclarationBlock {
+/// Candidates arrive in ascending resolution order, with unsupported image
+/// formats and subsequent equal densities removed during compilation.
+pub fn image_set(items: Vec<(v::Image, f32, Option<&str>)>) -> v::Image {
+    v::Image::ImageSet(Box::new(v::image::ImageSet {
+        selected_index: usize::MAX,
+        items: items
+            .into_iter()
+            .map(|(image, density, mime)| v::image::ImageSetItem {
+                image,
+                resolution: v::Resolution::from_dppx(density),
+                mime_type: mime.unwrap_or_default().to_owned().into(),
+                has_mime_type: mime.is_some(),
+            })
+            .collect(),
+    }))
+}
+
+pub(crate) fn has_image_set(declarations: &Declarations) -> bool {
+    let has_set = |image: &v::Image| matches!(image, v::Image::ImageSet(_));
+    declarations.iter().any(|(property, _)| match property {
+        P::BackgroundImage(images) => images.0.iter().any(has_set),
+        P::MaskImage(images) => images.0.iter().any(has_set),
+        P::ListStyleImage(image) => has_set(image),
+        _ => false,
+    })
+}
+
+// The Blitz painter handles URLs and gradients but skips ImageSet. Resolve
+// the matching candidate on the document-owned copy, before image loading.
+// Keep its specified colors, units and other element-dependent values live.
+fn select_image(image: &mut v::Image, device: &Device, scale: f32) {
+    use style::values::computed::{Context, ToComputedValue};
+    let v::Image::ImageSet(set) = image else {
+        return;
+    };
+    *image = Context::for_media_query_evaluation(
+        device,
+        selectors::matching::QuirksMode::NoQuirks,
+        |cx| {
+            set.items
+                .iter()
+                .find(|item| item.resolution.to_computed_value(cx).dppx() >= scale)
+                .or_else(|| set.items.last())
+                .map_or(v::Image::None, |item| item.image.clone())
+        },
+    );
+}
+
+fn block(declarations: &Declarations, device: &Device, scale: f32) -> PropertyDeclarationBlock {
     let mut block = PropertyDeclarationBlock::new();
     for (property, important) in declarations {
+        let mut property = property.clone();
+        match &mut property {
+            P::BackgroundImage(images) => images
+                .0
+                .iter_mut()
+                .for_each(|image| select_image(image, device, scale)),
+            P::MaskImage(images) => images
+                .0
+                .iter_mut()
+                .for_each(|image| select_image(image, device, scale)),
+            P::ListStyleImage(image) => select_image(image, device, scale),
+            _ => {}
+        }
         block.push(
-            property.clone(),
+            property,
             if *important {
                 Importance::Important
             } else {
@@ -337,14 +399,14 @@ fn location(line: u32, column: u32) -> SourceLocation {
     }
 }
 
-fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule> {
+fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media, device: &Device) -> Vec<CssRule> {
     let mut result = Vec::new();
     for template in templates {
         result.push(match template {
             Rule::Style(selectors, declarations, line, col) => {
                 CssRule::Style(Arc::new(lock.wrap(StyleRule {
                     selectors: selectors.clone(),
-                    block: Arc::new(lock.wrap(block(declarations))),
+                    block: Arc::new(lock.wrap(block(declarations, device, media.scale))),
                     rules: None,
                     source_location: location(*line, *col),
                 })))
@@ -358,7 +420,7 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule>
             Rule::Layer(name, children, line, col) => {
                 CssRule::LayerBlock(Arc::new(LayerBlockRule {
                     name: name.clone(),
-                    rules: CssRules::new(rules(children, lock, media), lock),
+                    rules: CssRules::new(rules(children, lock, media, device), lock),
                     source_location: location(*line, *col),
                 }))
             }
@@ -367,12 +429,12 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule>
                     start: start.clone(),
                     end: end.clone(),
                 },
-                rules: CssRules::new(rules(children, lock, media), lock),
+                rules: CssRules::new(rules(children, lock, media, device), lock),
                 source_location: location(*line, *col),
             })),
             Rule::Media(matches, children) => {
                 if matches(media) {
-                    result.extend(rules(children, lock, media));
+                    result.extend(rules(children, lock, media, device));
                 }
                 continue;
             }
@@ -393,7 +455,7 @@ fn rules(templates: &[Rule], lock: &SharedRwLock, media: &Media) -> Vec<CssRule>
                             .collect();
                         Arc::new(lock.wrap(Keyframe {
                             selector: KeyframeSelectors::new_for_unit_testing(percentages),
-                            block: Arc::new(lock.wrap(block(decls))),
+                            block: Arc::new(lock.wrap(block(decls, device, media.scale))),
                             source_location: location(*row, *column),
                         }))
                     })
@@ -432,7 +494,7 @@ pub fn attach_with_media(
     let stylesheet = doc.make_stylesheet("", Origin::Author);
     let lock = doc.guard();
     let target = stylesheet.0.contents.read_with(&lock.read()).rules.clone();
-    let compiled = rules(&sheet.0, lock, media);
+    let compiled = rules(&sheet.0, lock, media, doc.stylist().device());
     target.write_with(&mut lock.write()).0 = compiled;
     doc.add_stylesheet_for_node(stylesheet, owner);
     Ok(())
@@ -445,7 +507,11 @@ pub fn inline(
     id: NodeId,
     declarations: &Declarations,
 ) -> crate::Result<()> {
-    let style = Arc::new(doc.guard().wrap(block(declarations)));
+    let style = Arc::new(doc.guard().wrap(block(
+        declarations,
+        doc.stylist().device(),
+        doc.viewport().scale(),
+    )));
     let node = doc.get_node_mut(id).ok_or("unknown inline style target")?;
     node.element_data_mut()
         .ok_or("inline style target must be an element")?

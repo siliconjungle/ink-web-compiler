@@ -26,6 +26,7 @@ struct Node {
 #[derive(Default)]
 pub(crate) struct Tree {
     roots: Vec<Mounted>,
+    inline_scale: Option<f32>,
     pub(crate) listeners: HashMap<NodeId, HashMap<String, V>>,
     refs: HashMap<NodeId, (V, V)>,
     attach: Vec<(NodeId, V)>,
@@ -432,6 +433,7 @@ impl Tree {
         let root = dom.root_node().id;
         let old = std::mem::take(&mut self.roots);
         self.roots = self.reconcile(cx, dom, root, old, doc, book)?;
+        self.inline_scale = Some(dom.viewport().scale());
         Ok(())
     }
     pub(crate) fn attach_refs(&mut self, cx: &Cx, dom: &mut BaseDocument) -> Result<()> {
@@ -527,19 +529,20 @@ impl Tree {
                     m.remove_style_property(id, k)
                 }
             }
-            let changed = node.inline.as_ref() != prev.as_ref().and_then(|x| x.inline.as_ref());
+            let declarations = match &node.inline {
+                Some(InlineStyle::Static(n)) => Some(
+                    book.inline
+                        .get(*n)
+                        .ok_or("Inline style index out of range")?,
+                ),
+                Some(InlineStyle::Typed(values)) => Some(values.as_ref()),
+                None => None,
+            };
+            let changed = node.inline.as_ref() != prev.as_ref().and_then(|x| x.inline.as_ref())
+                || (self.inline_scale != Some(dom.viewport().scale())
+                    && declarations.is_some_and(styles::has_image_set));
             if changed {
-                match &node.inline {
-                    Some(InlineStyle::Static(n)) => styles::inline(
-                        dom,
-                        id,
-                        book.inline
-                            .get(*n)
-                            .ok_or("Inline style index out of range")?,
-                    )?,
-                    Some(InlineStyle::Typed(values)) => styles::inline(dom, id, values)?,
-                    None => styles::inline(dom, id, &vec![])?,
-                }
+                styles::inline(dom, id, declarations.unwrap_or(&vec![]))?;
             }
             for (k, v) in &node.dynamic {
                 if prev.as_ref().and_then(|p| p.dynamic.get(k)) != Some(v) || changed {
