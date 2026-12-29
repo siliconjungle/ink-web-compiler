@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "maxNodeModuleJsDepth": 1,
+    "strict": true,
+    "noEmit": true
+  },
+  "include": ["*.tsx", "*.jsx", "*.ts"]
+}
