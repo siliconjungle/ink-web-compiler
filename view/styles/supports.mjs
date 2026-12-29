@@ -92,6 +92,13 @@ function condition(ctx,node) {
   return op==='and' ? tests.every(Boolean) : tests.some(Boolean);
 }
 
+// @import accepts both a supports condition and a single declaration
+// without parentheses. Use precisely the probe for ordinary @supports.
+export function supportsImport(ctx,node) {
+  if (node.type==='Declaration') return term(ctx,{type:'SupportsDeclaration',declaration:node});
+  return condition(ctx,node);
+}
+
 export function activeRules(ctx,nodes) {
   const result=[];
   for (const node of nodes) {

@@ -9,7 +9,7 @@ import {Variables, scopeList} from './styles/variables.mjs';
 import {vector, location, quote, float, id} from './styles/common.mjs';
 import {compileSelectors,scopeParent} from './styles/selectors.mjs';
 import {media, mediaRule} from './styles/media.mjs';
-import {activeRules} from './styles/supports.mjs';
+import {activeRules,supportsImport} from './styles/supports.mjs';
 import {radialShapeGrammar} from './styles/shapes.mjs';
 import {markerGrammar} from './styles/typography.mjs';
 
@@ -172,6 +172,14 @@ class Compiler extends Variables {
 
 function block(statements) {
   return statements.length ? '{ let mut out = Vec::new();\n' + statements.join('\n') + '\nout }' : 'vec![]';
+}
+
+// Graph expansion checks import conditions in the originating file before
+// opening an imported stylesheet. Dynamic media gates stay in the graph.
+export function acceptsImport(unit,supports,query) {
+  const compiler=new Compiler(unit);
+  if (query) media(compiler,query);
+  return !supports || supportsImport(compiler,supports);
 }
 
 export function compileStyles(source, {filename = '<style>'} = {}) {

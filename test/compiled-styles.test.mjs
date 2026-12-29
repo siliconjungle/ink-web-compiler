@@ -44,6 +44,58 @@ const dynamicSource = [
   'outlineColor:`rgb(${x} 0 0 / ${ratio})`, marginLeft:`-${x}px`, paddingTop: hot ? 2 : null }',
 ].join('\n');
 
+function importedProgram(folder) {
+  const sheets=join(folder,'sheets');
+  mkdirSync(sheets);
+  writeFileSync(join(folder,'entry.html'),[
+    '<style>@layer defaults,base,overlay,compact; @layer defaults {#imported {width:17px;height:11px}}</style>',
+    '<link rel="stylesheet" href="./sheets/panel.css" media="(min-width:160px)">',
+    '<style media="(max-width:199px)">',
+    '@import "./sheets/short.css" layer(compact) supports((display:grid) and selector(:where(*)));',
+    '</style><div id="imported"></div>',
+  ].join('\n'));
+  writeFileSync(join(sheets,'panel.css'),[
+    '@layer defaults,base,overlay;',
+    '@import "./size.css" layer(overlay) supports(display:grid) (min-width:240px);',
+    '@import url(./fallback.css) layer(base) supports(not (unsupported:1));',
+    '@import "./size.css" layer(overlay) supports(((display:flex) and (color:red))) (max-width:175px);',
+    '@import "./not-read.css" layer supports(display:unknown);',
+    '@import "./missing.css" supports(selector(:not-supported));',
+  ].join('\n'));
+  writeFileSync(join(sheets,'fallback.css'),'@import "./panel.css"; #imported {width:61px; height:19px}');
+  writeFileSync(join(sheets,'short.css'),'#imported {height:27px}');
+  writeFileSync(join(sheets,'size.css'),'#imported {width:93px; background-image:url("./icon.svg")}');
+  writeFileSync(join(sheets,'icon.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="6" height="6"/></svg>');
+  return compileView(join(folder,'entry.html'));
+}
+
+test('local imports preserve conditional layers, source order, resource scope and repeat occurrences',t=>{
+  const folder=mkdtempSync(join(tmpdir(),'ink-import-'));
+  t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  const {rust,metadata}=importedProgram(folder);
+  assert.deepEqual(metadata.inputs.map(i=>i.file).sort(),['entry.html','sheets/fallback.css','sheets/icon.svg',
+    'sheets/panel.css','sheets/short.css','sheets/size.css']);
+  assert.ok(metadata.inputs.filter(n=>n.dialect==='css').every(n=>n.identity));
+  assert.equal(rust.match(/data:image\/svg\+xml;base64,/g).length,2);
+  assert.doesNotMatch(rust,/@import|@media|@layer|not-read\.css|size\.css/);
+  assert.ok(!rust.includes(folder));
+  const entry=join(folder,'test.css');
+  writeFileSync(entry,'@import "./sheets/short.css" layer screen;');
+  assert.match(compileView(entry).rust,/css::Rule::Layer\(None/);
+  for (const source of ['p{} @import "missing.css";','@media screen { @import "missing.css"; }',
+      '@import "./sheets/short.css" layer();','@import "./sheets/short.css" supports();',
+      '@import "./sheets/short.css" (pointer:high);','@import "./sheets/short.css" layer(one) layer(two);']) {
+    writeFileSync(entry,source);
+    assert.throws(()=>compileView(entry),e=>e instanceof WebDiagnostic && e.location.filename===entry,source);
+  }
+  writeFileSync(entry,'@import "https://example.com/blocked.css" layer(theme);');
+  assert.throws(()=>compileView(entry),/local compiled resource/);
+  writeFileSync(entry,'@import "./sheets/short.css" supports(display:flex);');
+  writeFileSync(join(folder,'sheets/short.css'),'\n@import "bad.css" (pointer:invalid);');
+  assert.throws(()=>compileView(entry),e=>e instanceof WebDiagnostic &&
+    e.location.filename===join(folder,'sheets/short.css') && e.location.line===2);
+});
+
 function liveProgram() {
   const source = [
     'import {useState} from "react";',
@@ -851,12 +903,13 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
-    code.push('mod dynamic_view;');
+    code.push('mod dynamic_view; mod imported_view;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
     writeFileSync(join(tmp,'src/main.rs'),probe + '\n' + code.join('\n'));
     writeFileSync(join(tmp,'src/dynamic_view.rs'),liveProgram().rust);
+    writeFileSync(join(tmp,'src/imported_view.rs'),importedProgram(tmp).rust);
     const out = execFileSync('cargo',['run','--quiet','--locked','--jobs','1'],{
       cwd:tmp, timeout:700_000, encoding:'utf8', maxBuffer:8_000_000,
       env:{...process.env,CARGO_TARGET_DIR:resolve(process.env.CARGO_TARGET_DIR ?? join(native,'target'))},
@@ -899,6 +952,14 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        use ink_web_render::{Screen,View};
+        for (width,w,h) in [(145,17.,27.),(160,93.,27.),(176,61.,27.),(200,61.,19.),(239,61.,19.),(240,93.,19.)] {
+            let view=View::new(imported_view::program(),Screen {width,height:80,scale:1.,dark:false})?;
+            let layout=&view.inspect("#imported")?[0];
+            assert_eq!((layout.width,layout.height),(w,h),"conditional import at {width}");
+        }
+    }
     {
         let (mut d,owner,body)=base();
         let host=add(&mut d,body,"section",&[("id","host")]);

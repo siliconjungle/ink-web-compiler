@@ -54,6 +54,23 @@ function nestedParser() {
     // A scope block accepts declaration runs between qualified rules even
     // when it appears at the top level of a stylesheet.
     config.atrule.scope={parse:{...config.atrule.scope.parse,block(){return this.Block(true);}}};
+    // css-tree tries a bare declaration first in @import supports().
+    // Pick the right production before parsing, so a valid condition never
+    // emits a speculative "Unexpected input" diagnostic.
+    const call=config.node.Function.parse;
+    config.node.Function.parse=function(sequence,recognizer) {
+      if (sequence===null && typeof recognizer?.supports==='function' &&
+          this.cmpStr(this.tokenStart,this.tokenEnd,'supports(')) {
+        return call.call(this,sequence,{...recognizer,supports(){
+          this.skipSC();
+          const declaration=this.tokenType===T.Ident && this.lookupTypeNonSC(1)===T.Colon;
+          const node=declaration ? this.Declaration() : this.Condition('supports');
+          this.skipSC();
+          return this.createSingleNodeList(node);
+        }});
+      }
+      return call.call(this,sequence,recognizer);
+    };
     const block = config.node.Block.parse;
     config.node.Block.parse = function(style) {
       if (!style) return block.call(this,false);
@@ -98,6 +115,8 @@ export function raiseStyles(source, options = {}) {
   parser.walk(ast,function(node) {
     if (node.type === 'Rule' && this.rule || node.type === 'Atrule' && node.name.toLowerCase()==='scope') nested = true;
     if (node.type === 'SelectorList' && node.children.some(child=>child.type==='Raw')) recovered=true;
+    if (node.type==='Function' && node.name.toLowerCase()==='supports' &&
+        this.atrule?.name.toLowerCase()==='import' && node.children.first?.type==='Condition') nested=true;
     if (node.type === 'Condition' && ['media','supports'].includes(node.kind)) {
       node.children.forEach(child => {
         if (child.type === 'Condition') groups.set(child.loc.start.offset,node.kind === 'media' ?

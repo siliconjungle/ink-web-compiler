@@ -10,6 +10,7 @@ import {viewProgram} from './typecheck.mjs';
 import {compileDynamic} from './styles/dynamic.mjs';
 import {Generator, quote} from './generate.mjs';
 import {compileStyles,compileInline,raiseStyles as raiseCSS} from './styles.mjs';
+import {expandStyles} from './styles/imports.mjs';
 
 const hash = input => createHash('sha256').update(input).digest('hex');
 const dialects = {'.js':'javascript','.mjs':'javascript','.jsx':'jsx','.tsx':'tsx','.ts':'typescript','.mts':'typescript','.html':'html','.htm':'html','.css':'css'};
@@ -97,34 +98,16 @@ class Graph {
     }
     return this.inlineCSS(text,obj.getSourceFile().fileName);
   }
-  css(text,file,modular=false) {
-    const unit=raiseCSS(text,{filename:file});
-    if (unit.diagnostics.length) {
-      const d=unit.diagnostics[0];
-      throw new WebDiagnostic('view-css',d.message,{filename:file,line:d.line,column:d.column,start:d.offset});
-    }
-    const tree=css.fromPlainObject(structuredClone(unit.tree));
-    const imports=[];
-    const classes=new Map();
-    const prefix='ink_'+hash(this.relative(file)+'\n'+text).slice(0,9)+'_';
-    const graph=this;
-    css.walk(tree,function(n,item,list) {
-      if(n.type==='Atrule' && n.name.toLowerCase()==='import') {
-        const arg=n.prelude?.children.first;
-        if (!arg || !['String','Url'].includes(arg.type) || n.prelude.children.size!==1)
-          error('Expected a local @import without conditions',file);
-        imports.push(localFile(arg.value,file));
-        list.remove(item);
-      } else if(n.type==='Url') n.value=graph.resource(n.value,file);
-      else if (modular && (n.type==='ClassSelector'||n.type==='IdSelector')) {
-        const key=n.name;
-        n.name=prefix+key;
-        classes.set(key,n.name);
-      }
+  css(text,file,modular=false,media) {
+    const sheet=expandStyles(text,{
+      filename:file,modular,media,resolve:localFile,
+      read:path=>this.read(path).toString(),
+      resource:(ref,path)=>this.resource(ref,path),
+      record:(...args)=>this.record(...args),
+      prefix:(path,source)=>'ink_'+hash(this.relative(path)+'\n'+source).slice(0,9)+'_',
     });
-    for (const imported of imports) this.styleFile(imported);
-    this.styles.push(css.generate(tree));
-    return classes;
+    this.styles.push(sheet.text);
+    return sheet.classes;
   }
   styleFile(file,source) {
     if (this.seenCss.has(file)) return this.seenCss.get(file);
@@ -154,8 +137,7 @@ class Graph {
       const attr=key=>node.attrs.find(a=>a.name===key)?.value;
       const contents=()=>node.childNodes.map(c=>c.value??'').join('');
       if (tag==='style') {
-        const q=attr('media');
-        this.css(q?`@media ${q}{${contents()}}`:contents(),file);
+        this.css(contents(),file,false,attr('media'));
         return;
       }
       if (tag==='link' && attr('rel')?.toLowerCase().split(/\s+/).includes('stylesheet')) {
@@ -163,8 +145,8 @@ class Graph {
         if (!attr('media')) this.styleFile(path);
         else {
           const source=this.read(path).toString();
-          this.record(path,source,'css');
-          this.css(`@media ${attr('media')}{${source}}`,path);
+          this.record(path,source,'css',raiseCSS(source,{filename:path}).identity);
+          this.css(source,path,false,attr('media'));
         }
         return;
       }

@@ -22,6 +22,12 @@ Applications should reattach conditional sheets when media-query inputs change. 
 
 The default Blitz device supplies the configured screen or print mode, viewport, color scheme and target-specific pointer capabilities. It reports no preference for motion, transparency and contrast, with forced colors off. An embedding shell that tracks additional settings can take a snapshot with `let mut media = css::Media::from_document(&mut doc);`, update fields such as `media.reduced_motion`, then call `css::attach_with_media(&mut doc, owner, &sheet, &media)`. Set `pointer` to the primary device's capabilities and `any_pointer` to the union for all pointing devices. These inputs select authored rules. They do not read OS settings or force a system palette.
 
+## Local stylesheet imports
+
+The view graph expands local `@import` statements in source order before lowering CSS. An import may specify an anonymous `layer`, a named `layer(theme.widgets)`, a `supports()` declaration or condition, and a media query list, in that order. A false feature query skips the file read and its layer. Media conditions stay live, including those on enclosing HTML style and link elements. Relative asset paths resolve against the file that contains the declaration.
+
+Repeated imports contribute at each cascade position. Cycles skip the edge back to the currently expanding sheet. Expansion is bounded to 64 files on one path and 4096 import edges per entry. Remote URLs and misplaced imports fail with a diagnostic. The standalone `compileStyles()` API requires an already expanded sheet and performs no file I/O.
+
 ## Reactive JSX styles
 
 The JSX emitter uses `compileDynamic` in `view/styles/dynamic.mjs` for supported object literals. For example, the following style turns the number `width`, the interpolation `x` and the color choice into typed declarations.
@@ -88,7 +94,7 @@ The following checks exercise specific parts of the W3C specifications. They do 
 | [Selectors 4](https://www.w3.org/TR/selectors-4/) | Verify specificity after invalid list items, preserve commas inside strings, compare `i` and `s` attributes, and update both `:nth-child()` and `:nth-last-child()` after siblings enter and leave a filtered list. |
 | [CSS Variables 1](https://www.w3.org/TR/css-variables-1/) | Resolve values before inheritance, detect same-scope cycles through fallback tokens, and change a generated pseudo-element as the originating element's class, focus and media conditions change. |
 | [CSS Cascade 6 draft](https://drafts.csswg.org/css-cascade-6/#scope-atrule) | Compare explicit and implicit root specificity, nearest nested scopes and direct declarations. Remove a lower boundary and verify the newly included subtree on the next frame. |
-| [CSS Cascade 5](https://www.w3.org/TR/css-cascade-5/) | Compare named and nested layers, reverse priority for important custom properties and roll back a layer with `revert-layer`. |
+| [CSS Cascade 5](https://www.w3.org/TR/css-cascade-5/) | Resize an HTML example with nested and repeated local imports, named layers, feature tests and link and style media attributes. Compare named and nested layers, reverse priority for important custom properties and roll back a layer with `revert-layer`. |
 | [CSS Transforms 2](https://www.w3.org/TR/css-transforms-2/) | Sample pixels on either side of the expected boundaries after individual translation, rotation, scaling and a transform list. Include degree and turn angles, percentages and trigonometric expressions. |
 | [CSS Easing 2](https://www.w3.org/TR/css-easing-2/), [CSS Transitions 2](https://www.w3.org/TR/css-transitions-2/) and [CSS Animations 1](https://www.w3.org/TR/css-animations-1/) | Inspect seven frames of stepped and piecewise linear transitions with a negative delay, mixed-unit duration and omitted inputs, plus five frames with simultaneous keyframes. |
 | [CSS Backgrounds 3](https://www.w3.org/TR/css-backgrounds-3/) and [CSS Images 4](https://www.w3.org/TR/css-images-4/) | Verify separate inset and outer shadow colors, an unobscured interior and both sides of a hard gradient stop. |
