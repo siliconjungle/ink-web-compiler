@@ -29,6 +29,7 @@ pub(crate) struct Tree {
     inline_scale: Option<f32>,
     pub(crate) listeners: HashMap<NodeId, HashMap<String, V>>,
     refs: HashMap<NodeId, (V, V)>,
+    targets: HashMap<NodeId, crate::refs::ElementRef>,
     attach: Vec<(NodeId, V)>,
 }
 struct Mounted {
@@ -395,6 +396,9 @@ impl Tree {
             .values()
             .flat_map(|&(reference, cleanup)| [reference, cleanup])
             .collect::<Vec<_>>();
+        for target in self.targets.values() {
+            target.roots(&mut roots);
+        }
         for handlers in self.listeners.values() {
             roots.extend(handlers.values())
         }
@@ -437,16 +441,56 @@ impl Tree {
         Ok(())
     }
     pub(crate) fn attach_refs(&mut self, cx: &Cx, dom: &mut BaseDocument) -> Result<()> {
+        if self.targets.is_empty() && self.attach.is_empty() {
+            return Ok(());
+        }
+        dom.resolve_at_frame_time();
+        for &(id, _) in &self.attach {
+            if let std::collections::hash_map::Entry::Vacant(slot) = self.targets.entry(id) {
+                slot.insert(crate::refs::ElementRef::new(cx)?);
+            }
+        }
+        self.sync_refs(cx, dom)?;
         for (id, reference) in self.attach.drain(..) {
-            let cleanup = cx.attach_ref(reference, cx.target(dom, id))?;
+            let cleanup = cx.attach_ref(reference, self.targets[&id].object)?;
             self.refs.insert(id, (reference, cleanup));
         }
         Ok(())
+    }
+    pub(crate) fn sync_refs(&self, cx: &Cx, dom: &BaseDocument) -> Result<()> {
+        for (&id, target) in &self.targets {
+            target.sync(cx, dom, id)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn event_target(&self, cx: &Cx, dom: &BaseDocument, id: NodeId) -> Result<V> {
+        match self.targets.get(&id) {
+            Some(target) => target.sync(cx, dom, id),
+            None => Ok(cx.target(dom, id)),
+        }
+    }
+    pub(crate) fn focus(&self, cx: &Cx, dom: &mut BaseDocument) -> bool {
+        let Some((target, focus)) = cx.focus_request.take() else {
+            return false;
+        };
+        let Some((&id, _)) = self.targets.iter().find(|(_, r)| r.object == target) else {
+            return false;
+        };
+        let previous = dom.get_focussed_node_id();
+        if focus && previous != Some(id) {
+            dom.set_focus_to(id);
+        } else if !focus && previous == Some(id) {
+            dom.clear_focus();
+        }
+        previous != dom.get_focussed_node_id()
     }
     fn release(&mut self, cx: &Cx, mounted: &Mounted) -> Result<()> {
         self.listeners.remove(&mounted.id);
         if let Some((_, r)) = self.refs.remove(&mounted.id) {
             cx.call(r, V::Undefined, &[])?;
+        }
+        if let Some(target) = self.targets.remove(&mounted.id) {
+            target.disconnect(cx)?;
         }
         for child in &mounted.children {
             self.release(cx, child)?

@@ -11,6 +11,7 @@ mod events;
 mod hooks;
 mod methods;
 mod mount;
+mod refs;
 pub mod styles;
 mod tree;
 mod value;

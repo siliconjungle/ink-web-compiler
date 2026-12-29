@@ -140,6 +140,12 @@ apply at build time.
   synchronous. Insertion effects run before new refs are attached, then
   layout effects and imperative handles are set up in child-first order,
   followed by passive effects. Callback refs can return a cleanup function.
+- Native element refs retain identity across renders. Use `focus()` and
+  `blur()` to request keyboard focus changes, or read `value`, `checked`,
+  `dataset`, `textContent` and `isConnected`. Layout effects can read a
+  [bounding rectangle](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect)
+  or rounded border-box dimensions after native layout. Arbitrary changes
+  to these objects are not written back to the document.
 - Rust implements ordered `Map` and `Set` storage and live iterators.
   For example, a compiled `for…of` or `forEach` sees insertions made before
   its cursor is exhausted. The host uses [SameValueZero for keys](https://tc39.es/ecma262/multipage/keyed-collections.html).

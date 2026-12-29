@@ -685,3 +685,43 @@ test('native commits expose child refs before parent layout effects and release 
     'detach-next','insert-','layout-gone','parent-'
   ].join(','));
 });
+
+test('live native refs expose measured layout, edited values, focus and retained node identity',native,t=>{
+  const source=`import {useRef,useLayoutEffect,useState} from 'react';
+    let held;
+    let before;
+    export default function App() {
+      const input=useRef(null);
+      const landmark=useRef(null);
+      const [live,show]=useState(true);
+      const [echo,report]=useState("-");
+      const [wide,set]=useState(false);
+      useLayoutEffect(()=>{
+        held=landmark.current;
+        before=held.getBoundingClientRect();
+        input.current.focus();
+      },[]);
+      function read(){
+        const a=held.getBoundingClientRect();
+        report([input.current.value,held===landmark.current,held.isConnected,held.textContent,before.width,a.width,a.height,
+          a.right-a.left,a.bottom-a.top,held.offsetWidth,held.dataset.label].join("/"));
+      }
+      return <main>
+        <input id="name" ref={input} onInput={e=>report(e.currentTarget===input.current?"same":"bad")}/>
+        <button id="blur" onClick={()=>input.current.blur()}>Blur</button>
+        <button id="focus" onClick={()=>input.current.focus()}>Focus</button>
+        <button id="wide" onClick={()=>set(true)}>Widen</button>
+        <button id="hide" onClick={()=>show(false)}>Hide</button>
+        <button id="read" onClick={read}>Read</button>
+        {live && <div id="land" ref={landmark} data-label={wide?"B":"A"} style={{width:wide?"50vw":"25vw",height:35}}>{wide?"wide":"base"}</div>}
+        <output>{echo}</output>
+      </main>
+    }`;
+  const {run}=isolate(t,compileView('targets.jsx',{source}));
+  const go=actions=>text(run(actions,['output']),'output');
+  assert.equal(go([key('a')]),'same');
+  const seq=[key('a'),click('#blur'),key('x'),click('#focus'),key('b'),click('#wide')];
+  assert.equal(go([...seq,click('#read')]),'ab/true/true/wide/200/400/35/400/35/400/B');
+  assert.equal(go([...seq,{type:'resize',width:460,height:460},click('#read')]),'ab/true/true/wide/200/230/35/230/35/230/B');
+  assert.equal(go([...seq,click('#hide'),click('#read')]),'ab/false/false/wide/200/0/0/0/0/0/B');
+});

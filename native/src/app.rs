@@ -92,6 +92,7 @@ impl App {
         self.viewport = Some(signature);
         let mut changed = false;
         for _ in 0..50 {
+            changed |= self.tree.focus(&self.cx, &mut self.dom);
             if !self.cx.changed.replace(false) && !resize {
                 if self.cx.allocated.get() || changed {
                     let mut roots = self.tree.roots();
@@ -158,6 +159,7 @@ impl App {
         if pending {
             self.driver().flush_pending_events()
         }
+        self.tree.sync_refs(&self.cx, &self.dom)?;
         let timer = self.cx.run_timer()?;
         let changed = self.refresh(pending)?;
         if let (Some(start), Some(ctx)) = (self.start, context) {

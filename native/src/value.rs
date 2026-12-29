@@ -81,6 +81,7 @@ pub struct Cx {
     pub(crate) hooks: RefCell<Hooks>,
     pub(crate) changed: Cell<bool>,
     pub(crate) now: Cell<u64>,
+    pub(crate) focus_request: Cell<Option<(V, bool)>>,
     pub(crate) mounted: Cell<Option<V>>,
     pub(crate) mount_id: Cell<Option<&'static str>>,
     pub(crate) allocated: Cell<bool>,
@@ -106,6 +107,9 @@ impl Cx {
     pub(crate) fn collect(&self, mut roots: Vec<V>) {
         self.hooks.borrow().roots(&mut roots);
         roots.extend(self.mounted.get());
+        if let Some((value, _)) = self.focus_request.get() {
+            roots.push(value)
+        }
         self.allocated.set(false);
         let mut heap = self.heap.borrow_mut();
         let mut seen = vec![false; heap.items.len()];

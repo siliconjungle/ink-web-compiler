@@ -97,7 +97,7 @@ impl Dispatch<'_> {
         }) {
             return Ok(());
         }
-        let target = cx.target(doc, event.target);
+        let target = self.tree.event_target(cx, doc, event.target)?;
         let occurred = cx.object(&[
             ("target", target),
             ("type", cx.string(name)),
@@ -287,7 +287,7 @@ impl Dispatch<'_> {
                     if id == event.target {
                         target
                     } else {
-                        cx.target(doc, id)
+                        self.tree.event_target(cx, doc, id)?
                     },
                 )?;
                 let phase = if id == event.target {
