@@ -268,19 +268,46 @@ test('container-relative lengths request measurement only for live declarations'
   assert.doesNotMatch(compileStyles(inert).rust,/with_container_units/);
 });
 
-test('standalone exports carry verified container support with relative Cargo paths',t=>{
+test('standalone exports carry verified container and paint support with relative Cargo paths',t=>{
   const tmp=mkdtempSync(join(tmpdir(),'ink-container-export-'));
   t.after(()=>rmSync(tmp,{recursive:true,force:true}));
   const {directory,manifest}=exportRustView(relativeHtml(),join(tmp,'app'));
   const cargo=readFileSync(manifest,'utf8');
   assert.match(cargo,/\[patch\."https:\/\/github\.com\/DioxusLabs\/blitz"\]/);
-  assert.match(cargo,/blitz-dom = \{ path = "vendor\/blitz-dom" \}/);
-  const vendor=join(directory,'vendor','blitz-dom');
-  for (const file of [manifest,join(vendor,'Cargo.toml')]) {
-    assert.doesNotMatch(readFileSync(file,'utf8'),/path\s*=\s*"([/\\]|[A-Za-z]:)/);
+  assert.doesNotMatch(cargo,/path\s*=\s*"([/\\]|[A-Za-z]:)/);
+  for (const name of ['blitz-dom','blitz-paint']) {
+    assert.ok(cargo.includes(name+' = { path = "vendor/'+name+'" }'));
+    const vendor=join(directory,'vendor',name);
+    assert.doesNotMatch(readFileSync(join(vendor,'Cargo.toml'),'utf8'),/path\s*=\s*"([/\\]|[A-Za-z]:)/);
+    const result=execFileSync(process.execPath,[join(vendor,'regenerate.mjs'),'--check'],{cwd:tmp,encoding:'utf8'});
+    assert.match(result,new RegExp('Verified '+name+' [a-f0-9]{40} SHA-256 [a-f0-9]{64}'));
   }
-  const result=execFileSync(process.execPath,[join(vendor,'regenerate.mjs'),'--check'],{cwd:tmp,encoding:'utf8'});
-  assert.match(result,/Verified blitz-dom [a-f0-9]{40} SHA-256 [a-f0-9]{64}/);
+});
+
+function gradientProgram() {
+  const source = [
+    'import {useState} from "react";',
+    'export default function Gradients(){',
+    ' const [hot,setHot]=useState(false);',
+    ' return <main>',
+    '  <style>{"body{margin:0} main>div{height:16px} #band{background-image:linear-gradient(90deg,red,blue)}"}</style>',
+    '  <div id="band" style={{backgroundBlendMode:hot ? "multiply" : "screen",backgroundColor:"lime"}} />',
+    '  <div style={{background:"repeating-linear-gradient(red 35%,transparent 35%,blue 35%), black"}} />',
+    '  <div style={{background:"repeating-radial-gradient(red 35%,blue 35%)"}} />',
+    '  <div style={{background:"repeating-conic-gradient(red 35%,lime 35%,blue 35%)"}} />',
+    '  <button id="switch" onClick={()=>setHot(!hot)}>Toggle blending</button>',
+    ' </main>',
+    '}',
+  ].join('\n');
+  return compileView('gradients.tsx',{source});
+}
+
+test('a reactive TSX gradient and blend mode stay typed across both branches',()=>{
+  const {rust}=gradientProgram();
+  assert.match(rust,/cx\.typed_style\(/);
+  for (const mode of ['Screen','Multiply']) assert.ok(rust.includes('Blend::'+mode));
+  for (const kind of ['linear','radial','conic']) assert.ok(rust.includes('css::'+kind+'('));
+  assert.doesNotMatch(rust,/linear-gradient|radial-gradient|conic-gradient|background-blend-mode|set_style_property/);
 });
 
 function liveProgram() {
@@ -387,6 +414,7 @@ const layouts = ['cascade','lines','paint','tracks','viewport'];
 const sources = Object.fromEntries(layouts.map(name => [
   name, read('./layout-fixtures/' + name + '.html').match(/<style>([\s\S]*?)<\/style>/)[1],
 ]));
+sources.gradient_blend = read('./layout-fixtures/gradient-blend.html').match(/<style>([\s\S]*?)<\/style>/)[1];
 sources.panel = read('../examples/linked-ui/styles.ts').split('\x60')[1];
 const cursors=('auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move '+
   'no-drop not-allowed grab grabbing e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize '+
@@ -1169,6 +1197,7 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
       '[features]', 'window = ["ink-web-render/window"]', '[dependencies]',...deps,'ink-web-render = { path = ' + JSON.stringify(native) + ' }',
       '[patch.crates-io]','selectors = { path = ' + JSON.stringify(join(native,'vendor','selectors')) + ' }',
       '[patch."https://github.com/DioxusLabs/blitz"]','blitz-dom = { path = ' + JSON.stringify(join(native,'vendor','blitz-dom')) + ' }',
+      'blitz-paint = { path = ' + JSON.stringify(join(native,'vendor','blitz-paint')) + ' }',
       '[profile.dev]', 'debug = 0','',
     ].join('\n');
     const lock = read('../native/Cargo.lock') + [
@@ -1181,12 +1210,13 @@ test('compiled CSS resolves the cascade, grid, responsive sizes and in-flight mo
     code.push('pub fn inline() -> css::Declarations { ' + compileInline('display:block; width:50vw;').rust + ' }');
     code.push('pub fn dynamic(cx:&ink_web_render::Cx,x:f64,ratio:f64,angle:f64,hot:bool,tone:&\'static str)' +
       ' -> css::Declarations { use ink_web_render::V; '+dynamicProgram(dynamicSource).rust+' }');
-    code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx; mod relative; mod panels;');
+    code.push('mod dynamic_view; mod imported_view; mod image_view; mod cards; mod container_tsx; mod relative; mod panels; mod gradients;');
     mkdirSync(join(tmp,'src'));
     writeFileSync(join(tmp,'Cargo.toml'),toml);
     writeFileSync(join(tmp,'Cargo.lock'),lock);
     writeFileSync(join(tmp,'src/main.rs'),probe + '\n' + code.join('\n'));
     writeFileSync(join(tmp,'src/dynamic_view.rs'),liveProgram().rust);
+    writeFileSync(join(tmp,'src/gradients.rs'),gradientProgram().rust);
     writeFileSync(join(tmp,'src/imported_view.rs'),importedProgram(tmp).rust);
     writeFileSync(join(tmp,'src/image_view.rs'),imageProgram(tmp).rust);
     writeFileSync(join(tmp,'src/cards.rs'),containerHtml().rust);
@@ -1235,6 +1265,35 @@ fn size(d:&Doc,id:NodeId)->(f32,f32) {
 }
 
 fn main() -> ink_web_render::Result<()> {
+    {
+        use ink_web_render::{Action, Screen, View};
+        let screen=Screen {width:120,height:100,scale:1.,dark:false};
+        let mut view=View::new(gradients::program(),screen)?;
+        let toggle=Action::Click {selector:"#switch".into()};
+        for (width,scale) in [(120,1.),(160,2.),(160,1.),(120,2.)] {
+            view.resize(Screen {width,scale,..screen})?;
+            let stride=(width as f32 * scale) as usize;
+            for hot in [false,true] {
+                let frame=view.paint(false)?;
+                let expect=|x:usize,y:usize,rgb:[u8;3]| {
+                    let offset=(stride*y*scale as usize+x)*4;
+                    let pixel=&frame.rgba[offset..offset+4];
+                    assert!(pixel[3]==255 && rgb.iter().zip(pixel).all(|(a,b)|a.abs_diff(*b)<=1),
+                        "{width} at {scale}x hot={hot} pixel {x},{y} expected {rgb:?}, got {pixel:?}");
+                };
+                for x in [stride/4,stride/2,3*stride/4] {
+                    let blue=(255.*(x as f64+0.5)/stride as f64).round() as u8;
+                    expect(x,8,if hot {[0;3]} else {[255-blue,255,blue]});
+                    // CSS Images 3 §3.3: distribute stops of a zero-length
+                    // repetition evenly and average premultiplied sRGBA.
+                    expect(x,24,[64,0,64]); // Transparent middle over black
+                    expect(x,40,[128,0,128]);
+                    expect(x,56,[64,128,64]);
+                }
+                view.dispatch(&toggle)?;
+            }
+        }
+    }
     {
         let (mut d,owner,body)=base();
         for i in 0..CURSORS.len() {

@@ -78,7 +78,53 @@ function samples(png, width, height, scale, points, lines = []) {
 }
 
 const pictureBoxes={'#art':[0,0,80,40],'#sized':[0,40,80,40],'#density':[0,80,80,40]};
+// Each row gives an interior CSS pixel, 1×/2× reference colours and the
+// maximum error in any one 8-bit channel. See docs/layout-tests.md.
+const swatches = [
+  ['corner', 26, 16, '82428a', '83428a', 2],
+  ['tile', 229, 57, '734897', '734897', 2],
+  ['stops', 287, 30, 'db7c13', 'da7d12', 2],
+  ['backwards', 439, 37, '9c7755', '9a7757', 2],
+  ['outside', 33, 80, '993c78', '983b78', 2],
+  ['linear', 180, 90, 'a84ead', 'a84eae', 3],
+  ['lab', 300, 90, '956199', '956199', 3],
+  ['hue', 404, 86, 'afe61c', 'aee71c', 3],
+  ['circle', 73, 151, '714899', '6f499a', 2],
+  ['sweep', 175, 144, '8d4082', '8c3f82', 2],
+  ['rings', 261, 145, '8a4084', '8d3f82', 2],
+  ['stripes', 405, 167, 'da2540', 'db253f', 2],
+  ['radial', 15, 205, '51851f', '51851e', 2],
+  ['conic', 212, 228, '6e731d', '6e731e', 2],
+  ['negative', 285, 210, '1567e7', '1567e7', 0],
+  ['positive', 426, 200, 'e52237', 'e52237', 0],
+  ['screen', 54, 259, 'af9cdd', 'ae9cdd', 2],
+  ['layers', 195, 265, '603f6e', '5f3f6e', 2],
+  ['isolated', 281, 258, '9d3a74', '9d3a74', 2],
+  ['alpha', 419, 267, '7f6d48', '7f6d48', 2],
+  ['hint', 44, 328, 'e29586', 'e29687', 2],
+  ['padded', 133, 345, 'e52237', 'e52237', 2],
+  ['jump', 258, 312, 'e52237', 'e52237', 0],
+  ['collapsed', 415, 324, '1567e7', '1567e7', 0],
+];
+function checkFrame(frame, reference, spec, label) {
+  if (!spec.swatches) return assert.deepEqual(frame, reference, label);
+  assert.deepEqual(frame.boxes, reference.boxes, label);
+  const errors = [];
+  for (const [i, [id, x, y, , , tolerance]] of spec.swatches.entries()) {
+    const expected = reference.points[i][2], actual = frame.points[i][2];
+    const target = Buffer.from(expected, 'hex');
+    const error = Math.max(...Array.from(Buffer.from(actual, 'hex'), (channel, j) => Math.abs(channel - target[j])));
+    if (error > tolerance) errors.push({id, x, y, expected, actual, error, tolerance});
+  }
+  assert.deepEqual(errors, [], label);
+}
 const cases = [
+  ...[1, 2].map(scale => ({
+    title: 'gradient geometry and background blending at ' + scale + '×',
+    file: 'gradient-blend', width: 480, height: 360, scale, swatches,
+    boxes: Object.fromEntries(swatches.map(([id], i) => ['#' + id, [i % 4 * 120, Math.floor(i / 4) * 60, 120, 60]])),
+    points: swatches.map(([_, x, y, one, two]) => [x, y, scale === 1 ? one : two]),
+  })),
   {
     title:'density-corrected intrinsic sizes yield to author dimensions',file:'intrinsic',
     boxes:{'#dense':[0,0,40,20],'#choice':[0,20,120,60],'#override':[0,80,92,46],'#declared':[0,126,64,32]},
@@ -196,10 +242,10 @@ for (const spec of cases) {
       return {boxes: rects, points: samples(png, finalWidth, height, scale, points, spec.lines)};
     }
     const native = measure({elements: report.elements, png});
-    assert.deepEqual(native, {boxes, points}, 'native vs expected layout and solid colours');
+    checkFrame(native, {boxes, points}, spec, 'native vs expected layout and colours');
     if (browser) {
       const chromium = measure(await chromiumFrame(filename, selectors, screen));
-      assert.deepEqual(native, chromium, 'native vs Chromium layout and solid colours');
+      checkFrame(native, chromium, spec, 'native vs Chromium layout and colours');
     }
   });
 }

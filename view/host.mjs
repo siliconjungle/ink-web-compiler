@@ -91,6 +91,7 @@ selectors = {path = ${JSON.stringify(join(native,'vendor','selectors'))}}
 
 [patch."https://github.com/DioxusLabs/blitz"]
 blitz-dom = {path = ${JSON.stringify(join(native,'vendor','blitz-dom'))}}
+blitz-paint = {path = ${JSON.stringify(join(native,'vendor','blitz-paint'))}}
 
 [profile.dev]
 debug = 0

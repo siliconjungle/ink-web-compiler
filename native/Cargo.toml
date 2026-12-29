@@ -49,3 +49,5 @@ selectors = { path = "vendor/selectors" }
 [patch."https://github.com/DioxusLabs/blitz"]
 # Feed physical container sizes to Stylo. See vendor/blitz-dom/NOTICE.
 blitz-dom = { path = "vendor/blitz-dom" }
+# Gradient geometry and background compositing. See vendor/blitz-paint/NOTICE.
+blitz-paint = { path = "vendor/blitz-paint" }

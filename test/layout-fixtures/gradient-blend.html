@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gradient geometry, interpolation and isolated background layers</title>
+<style>
+  body {
+    margin: 0; background: #e0e0ba; display: grid;
+    grid-template-columns: repeat(4, 120px); grid-auto-rows: 60px;
+  }
+  #corner { background: linear-gradient(to top right, #e52237, #1567e7) }
+  #tile { background: linear-gradient(40deg, #e52237, #1567e7) 0 0 / 60px 30px }
+  #stops { background: linear-gradient(90deg, #e52237 25%, #da7e12, #1567e7 55%) }
+  #backwards { background: linear-gradient(90deg, #e52237 60%, #da7e12 30%, #1567e7 80%) }
+
+  #outside { background: linear-gradient(90deg, #e52237 -40%, #1567e7 145%) }
+  #linear { background: linear-gradient(90deg in srgb-linear, #e52237, #1567e7) }
+  #lab { background: linear-gradient(90deg in oklab, #e52237, #1567e7) }
+  #hue { background: linear-gradient(90deg in hsl longer hue, #e52237, #1567e7) }
+
+  #circle { background: radial-gradient(circle 42px at 50px 30px, #e52237 8px, #1567e7 36px) }
+  #sweep { background: conic-gradient(at 25px 32px, #e52237, #1567e7, #e52237) }
+  #rings { background: repeating-radial-gradient(circle 50px, #e52237 20%, #1567e7 60%) }
+  #stripes { background: repeating-linear-gradient(to top right, #e52237 0px, #1567e7 30px) }
+
+  #radial { background: radial-gradient(#e52237 -40%, #538618 50%, #1567e7 150%) }
+  #conic { background: conic-gradient(#e52237 -40%, #538618 50%, #1567e7 150%) }
+  #negative { background: radial-gradient(#e52237 -40%, #1567e7 -10%) }
+  #positive { background: conic-gradient(#e52237 110%, #1567e7 155%) }
+
+  #screen { background: linear-gradient(90deg, #e52237, #1567e7), #557ab6; background-blend-mode: screen }
+  #layers {
+    background: linear-gradient(90deg, #e52237, #1567e7), linear-gradient(45deg, #da7e12, #854acc), #eeb54d;
+    background-blend-mode: multiply, screen;
+  }
+  #isolated { background: linear-gradient(90deg, #e52237, #1567e7); background-blend-mode: screen }
+  #alpha { background: linear-gradient(60deg, #c53faacc, #5e95e4), #d7dd59; background-blend-mode: multiply }
+
+  #hint { background: linear-gradient(90deg, #e52237, 25%, transparent) }
+  #padded { background: linear-gradient(90deg in hsl longer hue, #e52237 25%, #1567e7 75%) }
+  #jump { background: conic-gradient(#e52237 35%, #1567e7 35% 74%, #e52237 74%) }
+  #collapsed { background: radial-gradient(circle 0px, #e52237, #1567e7) }
+</style>
+<div id="corner"></div><div id="tile"></div><div id="stops"></div><div id="backwards"></div>
+<div id="outside"></div><div id="linear"></div><div id="lab"></div><div id="hue"></div>
+<div id="circle"></div><div id="sweep"></div><div id="rings"></div><div id="stripes"></div>
+<div id="radial"></div><div id="conic"></div><div id="negative"></div><div id="positive"></div>
+<div id="screen"></div><div id="layers"></div><div id="isolated"></div><div id="alpha"></div>
+<div id="hint"></div><div id="padded"></div><div id="jump"></div><div id="collapsed"></div>

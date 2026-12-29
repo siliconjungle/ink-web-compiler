@@ -36,6 +36,34 @@ Repeated imports contribute at each cascade position. Cycles skip the edge back 
 
 The compiler emits typed image options. At attachment the host chooses the lowest density at least as high as the screen scale, or the highest available. This happens before loading and painting because the pinned Blitz painter skips unresolved image sets. Inline choices also refresh on scale changes. Use an explicit background or mask size for high-density raster assets. With `auto`, Blitz uses the raster’s pixel dimensions as CSS dimensions.
 
+## Gradients and background layers
+
+The [pinned painter](../native/vendor/blitz-paint/NOTICE) resolves gradient
+geometry in each tile's CSS pixel coordinates and scales the brush once.
+Stylo supplies the interpolation space and hue direction. The native brush
+handles corner directions, implicit and backwards stops, stops outside the
+tile, colour hints, off-centre radii, angular stops and repeating phase.
+Background blend modes cycle over image layers. An isolated group keeps
+them from blending with the page behind the element.
+
+The CPU renderer uses sampled ramps for non-sRGB interpolation and a finite
+set of intermediate stops for hints. Combining polar hue paths with a hint
+or a negative radial stop can change the chosen arc when a segment is
+subdivided. This path targets an 8-bit sRGB frame. It does not provide
+wide-gamut output. See the [browser comparison and channel tolerances](layout-tests.md#colour-tolerances).
+
+A repeating gradient whose first and last stops coincide uses the
+[CSS Images 3 average](https://www.w3.org/TR/css-images-3/#repeating-gradients).
+The painter distributes the stops evenly and averages premultiplied sRGBA.
+Chromium 151.0.7922.34 produced the final stop in the two-colour example.
+The native probe checks the specified result independently, including a
+transparent middle stop, and checks `screen` and `multiply` after TSX state
+updates and resizes.
+
+Run `node native/vendor/blitz-paint/regenerate.mjs --check` to verify the
+source, patches and licenses. The preview and standalone Cargo projects
+use the same checked-in source.
+
 ## Container size queries
 
 The compiler turns each `@container` condition into a Rust predicate. Queries accept an optional case-sensitive container name, `width`, `height`, `inline-size`, `block-size`, `aspect-ratio`, `orientation`, min/max prefixes on range features, chained comparisons and boolean groups. Absolute lengths, `em` against the container font, `rem` against the root font, physical viewport units and length calculations work in comparisons.
@@ -104,7 +132,7 @@ The compiler bounds combinations of branches for one declaration to 128, includi
 - Absolute, font-relative, viewport and container units and length percentages. The compiler type-checks CSS math before generating Stylo calculation trees. Supported forms include `calc()`, `min()`, `max()`, `clamp()`, `round()`, `mod()`, `rem()`, `hypot()`, `abs()`, `sign()` and scalar math in supported dimensions. Border widths and outline offsets accept absolute units and calculations in those units. Border-width keywords use 1, 3 and 5 CSS pixels.
 - Zoom, scrollbar thumb and track colors, and text clipped to backgrounds with `-webkit-text-fill-color`. Layout and paint containment can establish a containing block for fixed descendants. Container names and types lower to longhands and drive [container size queries](#container-size-queries).
 - Hex, named, RGB, HSL, HWB, Lab, LCH, OKLab and OKLCH colors. `color()` accepts predefined RGB and XYZ spaces. Named colors use CSS Parser's fixed keyword table. Missing channels, `currentColor`, `light-dark()` and `color-mix(in …)` stay in Stylo for resolution. Relative color syntax and user-defined profiles are unsupported.
-- Positioned background layers, bundled data images, linear, radial and conic gradients, box and text shadows, SVG paint and stroke properties, common filters, transitions and animation timing. Gradient interpolation methods are preserved in the generated values. The pinned Blitz painter uses its own interpolation between stops and ignores the requested gradient color space. Use explicit color stops when the distinction matters.
+- Positioned and blended background layers, bundled data images, [linear, radial and conic gradients](#gradients-and-background-layers), box and text shadows, SVG paint and stroke properties, common filters, transitions and animation timing.
 - Clipping with reference boxes, circles, ellipses, polygons, `inset()`, `rect()`, `xywh()` and `path()`. CSS `d: path(...)` and clipping paths are converted into SVG commands, including relative coordinates, curves and arcs, during compilation. SVG presentation attributes on markup still follow Blitz's normal DOM attribute handling. The painter treats margin boxes as border boxes, resolves circular percentages against width and does not distinguish even-odd winding. External clip URLs are unsupported.
 - Alpha masks share the image, size, edge offsets and repetition logic of backgrounds. Layer defaults use mask-specific border boxes, source matching and additive composition. The compiler accepts `add`, `subtract`, `intersect` and `exclude`. The CPU painter treats luminance as alpha. SVG reference boxes and `no-clip` are unavailable on this Stylo backend.
 - Image rendering hints, caret color and mix blending. The CPU renderer uses the first filter node only, with support for blur and drop shadow. It ignores color matrix effects and backdrop filters. The compiler retains these specified values but returns false for known unsupported filter combinations in `@supports`.

@@ -27,11 +27,19 @@ only in the reference comparison.
 
 ## Coverage
 
-[Twelve cases](../test/view-layout.test.mjs) use seven original HTML fixtures.
+[Fourteen cases](../test/view-layout.test.mjs) use eight original HTML fixtures.
 Expected coordinates come from the dimensions below. The linked Web Platform
 Tests (WPT) cover related behaviours and provide examples for further testing.
 This suite runs its own fixtures independently of the upstream WPT harness.
 
+* [Gradient and blend swatches](../test/layout-fixtures/gradient-blend.html)
+  cover [gradient geometry and stop positions](https://www.w3.org/TR/css-images-3/#gradients),
+  [colour interpolation](https://www.w3.org/TR/css-color-4/#interpolation),
+  [conic gradients](https://www.w3.org/TR/css-images-4/#conic-gradients)
+  and [background isolation and blending](https://www.w3.org/TR/compositing-1/#background-blend-mode).
+  The 480 × 360 CSS viewport holds 24 swatches, each 120 × 60 CSS pixels.
+  Both densities use the same CSS boxes. A second tile, an off-centre circle
+  and sweep, a repeating ring and a hard edge exercise the brush transforms.
 * [Intrinsic sizing](../test/layout-fixtures/intrinsic.html) measures
   [density-corrected dimensions](https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width)
   of a 2× source and a width-selected source. An explicit width attribute
@@ -74,11 +82,30 @@ This suite runs its own fixtures independently of the upstream WPT harness.
   400 × 200 CSS viewport produces an 800 × 400 PNG. See [WPT resizing][wpt-resize]
   and [colour scheme queries][wpt-preference].
 
+## Colour tolerances
+
+The gradient checks compare native samples with fixed reference values
+from Chromium 151.0.7922.34. Browser mode also compares each sample directly
+with the current Chromium frame. The sample at CSS coordinate `x` uses backing
+pixel `floor((x + 0.5) × scale)`, likewise for `y`. At 2× this chooses the
+lower-right subpixel. Each density has its own reference colour. A failure
+reports the swatch, position, both colours and worst channel error.
+
+| Swatches | Maximum error per 8-bit RGB channel | Reason |
+| --- | ---: | --- |
+| `negative`, `positive`, `jump`, `collapsed` | 0 | Flat regions beyond the stops or beside a hard edge |
+| `corner`, `tile`, `stops`, `backwards`, `outside`, `circle`, `sweep`, `rings`, `stripes`, `radial`, `conic` | 2 | Brush sampling, rounding and dithering |
+| `screen`, `layers`, `isolated`, `alpha`, `hint` | 2 | Premultiplication, compositing and output rounding |
+| `padded` | 2 | HSL conversion at the solid end of the gradient |
+| `linear`, `lab`, `hue` | 3 | Conversion from linear sRGB, OKLab or HSL through a sampled colour ramp |
+
 ## Limits
 
-These cases compare 21 rectangles and 26 opaque colour samples exactly.
-They also check both text values and ink in five line boxes. They do not
-measure fractional layout, individual glyph positions or whole-frame similarity.
+The suite checks 82 rectangles exactly and 87 opaque colour samples.
+All 39 non-gradient samples, four flat swatches per density and every
+sample's alpha are exact. The other samples use the limits above.
+The suite also checks both text values and ink in five line boxes. It does
+not measure fractional layout, individual glyph positions or whole-frame similarity.
 During comparison with Chromium 151.0.7922.34 an unstyled canvas in dark mode
 was white in the native renderer and `#121212` in Chromium. The viewport fixture
 sets a white canvas explicitly to isolate authored media rules from browser
